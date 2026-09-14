@@ -1,0 +1,946 @@
+# vauban-binder
+
+Crate `vauban-binder`: gives a meaning to the AST the `parser` produced.
+
+The binder resolves names, infers and checks the type of every expression, and produces
+a **bound logical plan** the `planner` can optimise without ever looking at the SQL text
+again. It computes nothing: constant folding, even of `1 + 1`, is not its job.
+
+# Catalogue access
+
+[`BindContext::catalog`] is an `Option<&dyn CatalogView>`: a supplied view resolves
+tables, views and table-valued functions, and
+[`CatalogSnapshot`](vauban_catalog::CatalogSnapshot) implements [`CatalogView`]
+(`catalog_view.rs`). [`BoundStatement`] is deliberately **not** `#[non_exhaustive]`:
+adding a variant must break the compilation of the consumers of the workspace rather
+than pass unnoticed.
+
+# No boolean type
+
+T-SQL has no boolean type: a predicate is not a scalar expression. The bound plan says
+so by the **variant**, not by the type — [`BoundExpr::is_predicate`] tells the two
+apart, and the `ty` of a predicate is `bit`. Implicit conversions are **inserted
+explicitly** into the plan as [`BoundExprKind::Convert`] nodes: after binding, the
+executor decides no conversion of its own.
+
+# File plan
+
+| File(s) | Contents |
+|---|---|
+| `context.rs`, `bound/mod.rs`, `errors.rs`, this file | context, bound tree, error helpers |
+| `catalog_view.rs` | the catalogue snapshot as a [`CatalogView`] |
+| `names.rs`, `star.rs` | name resolution and `*` expansion |
+| `view.rs`, `ddl.rs`, `ddl_index.rs`, `alter.rs` | views and DDL |
+| `statement.rs` | dispatch by statement kind |
+| `datatype.rs`, `literal.rs` | type names and literals |
+| `expr.rs`, `call.rs` | scalar expressions and function calls |
+| `query.rs`, `join.rs`, `aggregate.rs`, `sort.rs`, `subquery.rs`, `setop.rs` | queries |
+| `variables.rs`, `control.rs` | variables and control flow |
+| `insert.rs`, `update_delete.rs`, `txn_stmt.rs`, `hints.rs` | DML, transactions, hints |
+| `depth.rs`, `tests/nesting_depth.rs` | the depth guard |
+
+A statement form the binder does not handle yet answers an internal error that names
+the statement.
+
+# Depth
+
+The binder walks the tree the parser built **recursively**, and a flat text can build a
+deep tree: `1 + 1 + 1 + …` is one loop of the parser and a comb of one node per term.
+`depth.rs` bounds **that descent, and only that one** (`tests/nesting_depth.rs`): past
+the bound the binder answers 8631 instead of recursing, so the tree it is handed does not
+overflow the stack while it is bound.
+
+Two other stages walk the tree on the thread and spend nothing of this counter: the
+parse of a chain of *prefix* operators, which the parser's own depth guard bounds
+(`SELECT 1 WHERE NOT NOT … 1 = 1` answers 191 from the parser), and the destructor of
+the AST, which the parser made iterative. What is bounded here is the descent of
+`bind_expr`, up to the `MAX_BIND_DEPTH` of `depth.rs` (830 nodes), and nothing else.
+
+## Contents
+
+- [`bound`](#module-bound)
+- [`bound::BoundExpr`](#methods-of-boundboundexpr)
+- [`bound::LogicalPlan`](#methods-of-boundlogicalplan)
+- [`context`](#module-context)
+- [`context::BindContext`](#methods-of-contextbindcontext)
+- [`statement`](#module-statement)
+
+## Module `bound`
+
+### `bound::AggregateCall`
+
+*Struct*
+
+One aggregate computed by a [`LogicalPlan::Aggregate`]..
+
+**Fields:**
+- `def: &'static vauban_sysfn::FunctionDef` - The definition the `sysfn` registry handed out, whose
+- `arg: Option<BoundExpr>` - The argument, already converted to the type the aggregate takes. `None` is a call
+- `distinct: bool` - True for `COUNT(DISTINCT c)` and its siblings.
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> AggregateCall`
+
+
+
+### `bound::BoundCaseArm`
+
+*Struct*
+
+One `WHEN … THEN …` arm of a bound `CASE`.
+
+**Fields:**
+- `when: BoundExpr` - The `WHEN` part: a predicate for a searched `CASE`, a value for a simple one.
+- `then: BoundExpr` - The `THEN` part, already converted to the result type of the `CASE`.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BoundCaseArm`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::BoundDeclaration`
+
+*Struct*
+
+One `@x <type> [= e]` of a `DECLARE`, bound.
+
+**Fields:**
+- `name: String` - The name, `@` included, as written.
+- `ty: vauban_types::TypeInfo` - The declared type, nullability and collation included.
+- `value: Option<BoundExpr>` - The initial value, already converted to `ty`; `None` for a `DECLARE` written without
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BoundDeclaration`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::BoundExpr`
+
+*Struct*
+
+A bound expression: what it is, what type it has, and where it was written.
+
+**Fields:**
+- `kind: BoundExprKind` - The shape of the expression.
+- `ty: vauban_types::TypeInfo` - The inferred type. `bit` for the predicate variants: T-SQL has no boolean type, so
+- `line: u32` - 1-based line of the AST node this comes from, taken from its `parser::Span`.
+
+**Methods:**
+
+- `fn is_predicate(self: &Self) -> bool` - `true` for the variants that only make sense in a boolean context: `Compare`,
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExpr`
+
+
+
+### `bound::BoundExprKind`
+
+*Enum*
+
+The shape of a bound expression.
+
+Three families of operators, where the AST has one: [`BoundExprKind::Arith`] carries a
+[`vauban_types::BinaryOp`] (the executor calls `types::eval_binary` with it),
+[`BoundExprKind::Compare`] a [`CompareOp`] and [`BoundExprKind::Logical`] a
+[`LogicalOp`]. `BETWEEN` is desugared into `Logical`/`Compare`, and an implicit
+conversion is materialised as a [`BoundExprKind::Convert`] node.
+
+**Variants:**
+- `Literal(vauban_types::Value)` - A literal value.
+- `ColumnRef(ColumnBinding)` - A column of the input row of the node that holds the expression.
+- `Variable{ name: String }` - A local variable `@x`. `@@x` is a function, not a variable.
+- `Arith{ op: vauban_types::BinaryOp, left: Box<BoundExpr>, right: Box<BoundExpr> }` - An arithmetic, bitwise or concatenation operation.
+- `Negate(Box<BoundExpr>)` - `- expr`.
+- `BitNot(Box<BoundExpr>)` - `~ expr`.
+- `Compare{ op: CompareOp, left: Box<BoundExpr>, right: Box<BoundExpr> }` - A comparison. Predicate.
+- `Logical{ op: LogicalOp, left: Box<BoundExpr>, right: Box<BoundExpr> }` - `AND` or `OR`. Predicate.
+- `Not(Box<BoundExpr>)` - `NOT p`. Predicate.
+- `IsNull{ expr: Box<BoundExpr>, negated: bool }` - `e IS [NOT] NULL`. Predicate.
+- `In{ expr: Box<BoundExpr>, list: Vec<BoundExpr>, negated: bool }` - `e [NOT] IN (v1, v2, …)`. Predicate.
+- `Like{ expr: Box<BoundExpr>, pattern: Box<BoundExpr>, escape: Option<Box<BoundExpr>>, negated: bool }` - `e [NOT] LIKE p [ESCAPE c]`. Predicate.
+- `Case{ operand: Option<Box<BoundExpr>>, arms: Vec<BoundCaseArm>, else_: Option<Box<BoundExpr>> }` - A `CASE`, simple when `operand` is set, searched otherwise.
+- `Convert{ expr: Box<BoundExpr>, style: Option<i32>, try_: bool }` - A conversion, written by the user (`CAST`, `CONVERT`, `TRY_*`) or **inserted by the
+- `Function{ def: &'static vauban_sysfn::FunctionDef, args: Vec<BoundExpr> }` - A call of a built-in function.
+- `Collate{ expr: Box<BoundExpr> }` - `e COLLATE Latin1_General_CI_AS`: the collation is in the `ty` of the node, so the
+- `Exists(Box<LogicalPlan>)` - `[NOT] EXISTS (SELECT …)`. Predicate..
+- `ScalarSubquery(Box<LogicalPlan>)` - A scalar subquery, `(SELECT …)` in the place of a value..
+- `InSubquery{ expr: Box<BoundExpr>, plan: Box<LogicalPlan>, negated: bool }` - `e [NOT] IN (SELECT …)`. Predicate..
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExprKind`
+
+
+
+### `bound::BoundProjection`
+
+*Struct*
+
+One column of a `Project`: the expression and the name it is returned under.
+
+The name is the one the client sees in the `COLMETADATA` of the result set; it is empty
+for a column SQL Server leaves unnamed (`SELECT 1`).
+
+**Fields:**
+- `expr: BoundExpr` - The expression to evaluate for each row.
+- `name: String` - The output column name, possibly empty.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BoundProjection`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::BoundStatement`
+
+*Enum*
+
+A statement, bound.
+
+This enum is deliberately **not** `#[non_exhaustive]`: a new variant must break the
+compilation of the consumers of the workspace.
+
+**Variants:**
+- `Query(Box<LogicalPlan>)` - A `SELECT` and its bound plan.
+- `Ddl(DdlStatement)` - A DDL statement, checked against the catalogue.
+- `Use{ database: String }` - `USE <database>`: the rest of the batch binds against another database.
+- `Insert(InsertPlan)` - `INSERT`..
+- `Update(UpdatePlan)` - `UPDATE`..
+- `Delete(DeletePlan)` - `DELETE`..
+- `SetVariable{ name: String, value: BoundExpr }` - `SET @x = e`, the assignment of one variable..
+- `Declare(Vec<BoundDeclaration>)` - `DECLARE @a int, @b varchar(10) = 'x'`, in the order the declarations were written.
+- `If{ condition: BoundExpr, then_: Box<BoundStatement>, else_: Option<Box<BoundStatement>> }` - `IF p stmt [ELSE stmt]`..
+- `While{ condition: BoundExpr, body: Box<BoundStatement> }` - `WHILE p stmt`..
+- `Block(Vec<BoundStatement>)` - `BEGIN … END`, the statements in the order they were written..
+- `Break` - `BREAK`..
+- `Continue` - `CONTINUE`..
+- `Return(Option<BoundExpr>)` - `RETURN [e]`, the expression being `None` for a bare `RETURN`..
+- `Print(BoundExpr)` - `PRINT e`..
+- `Transaction(TxnStatement)` - `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVE TRANSACTION`..
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundStatement`
+
+
+
+### `bound::BoundTop`
+
+*Struct*
+
+A bound `TOP` clause.
+
+**Fields:**
+- `expr: BoundExpr` - The number of rows, or the percentage when `percent`.
+- `percent: bool` - True for `TOP (n) PERCENT`.
+- `with_ties: bool` - True for `WITH TIES`.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BoundTop`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::ColumnBinding`
+
+*Struct*
+
+One column of a source, named once at bind time and read by position afterwards.
+
+The same type serves a [`LogicalPlan::Scan`], where it lists what the node reads, and a
+[`BoundExprKind::ColumnRef`], where it says which value of the input row the expression
+takes. `name` and `ty` are copied out of the catalogue while the statement is bound: the
+executor evaluates a `ColumnRef` by `index` alone and consults nothing, and the tests
+have the name and the type to print without a catalogue.
+
+**Fields:**
+- `column: vauban_catalog::ColumnId` - Identifier of the column within its table (`sys.columns.column_id`), which survives
+- `index: usize` - 0-based `ordinal` of the value in the row `storage` produces, which the executor
+- `name: String` - Name of the column, for the `COLMETADATA` of a `SELECT *` and for the messages of
+- `ty: vauban_types::TypeInfo` - Type of the column, nullability and collation included.
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnBinding`
+
+
+
+### `bound::CompareOp`
+
+*Enum*
+
+A comparison operator, **normalised**.
+
+The AST keeps the form the user wrote, the bound plan keeps the meaning: `!<` becomes
+[`CompareOp::Ge`] and `!>` becomes [`CompareOp::Le`], `!=` and `<>` are the same
+[`CompareOp::Ne`]. The executor therefore never sees a spelling, only an operator.
+
+**Variants:**
+- `Eq` - `=`
+- `Ne` - `<>`, `!=`
+- `Lt` - `<`
+- `Le` - `<=`, `!>`
+- `Gt` - `>`
+- `Ge` - `>=`, `!<`
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &CompareOp) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> CompareOp`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::DdlStatement`
+
+*Enum*
+
+A DDL statement, bound.
+
+The payloads are the **minimum** each variant needs to reach the catalogue. A `DROP`
+carries the names it was written with, not the resolved
+[`ObjectId`](vauban_catalog::ObjectId): which of them exist, and what `IF EXISTS` does
+with the others, is decided where the statement runs.
+
+**Variants:**
+- `CreateDatabase{ name: String, collation: Option<vauban_types::Collation> }` - `CREATE DATABASE d [COLLATE c]`..
+- `DropDatabase{ names: Vec<String>, if_exists: bool }` - `DROP DATABASE [IF EXISTS] d1, d2`..
+- `CreateTable{ def: vauban_catalog::TableDef }` - `CREATE TABLE t (…)`..
+- `DropTable{ names: Vec<vauban_catalog::QualifiedName>, if_exists: bool }` - `DROP TABLE [IF EXISTS] t1, t2`..
+- `CreateIndex{ def: vauban_catalog::IndexDef }` - `CREATE INDEX ix ON t (c)`, and the index behind a `PRIMARY KEY` or a `UNIQUE`
+- `DropIndex{ name: String, table: vauban_catalog::QualifiedName, if_exists: bool }` - `DROP INDEX [IF EXISTS] ix ON t`..
+- `AlterDatabase{ name: String, options: Vec<(String, Option<String>)> }` - `ALTER DATABASE d SET <option>`..
+- `AlterTable{ table: vauban_catalog::QualifiedName, action: vauban_catalog::AlterTable }` - `ALTER TABLE t <action>`..
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> DdlStatement`
+
+
+
+### `bound::DeletePlan`
+
+*Struct*
+
+A `DELETE`, bound.
+
+**Fields:**
+- `table: vauban_catalog::TableId` - The table rows are deleted from.
+- `input: Box<LogicalPlan>` - The rows to delete, built like [`UpdatePlan::input`].
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> DeletePlan`
+
+
+
+### `bound::InsertPlan`
+
+*Struct*
+
+An `INSERT`, bound.
+
+The three spellings — `VALUES`, `INSERT … SELECT` and `DEFAULT VALUES` — differ by
+`source` alone: a [`LogicalPlan::Values`] for the first, the bound query for the
+second, a `Values` of one empty row for the third.
+
+**Fields:**
+- `table: vauban_catalog::TableId` - The table written into, as the catalogue holds it in
+- `columns: Vec<ColumnBinding>` - The target columns, in the order the rows of `source` fill them: the written column
+- `source: Box<LogicalPlan>` - The rows to insert, one column of the schema per entry of `columns`.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> InsertPlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::JoinKind`
+
+*Enum*
+
+How a [`LogicalPlan::Join`] pairs the rows of its two inputs.
+
+The binder's own enum, deliberately distinct from
+[`vauban_parser::JoinKind`](vauban_parser::JoinKind): the parser keeps what was written,
+the bound plan keeps what is computed, and the binder is free to turn a written `RIGHT`
+into another shape without the plan saying `Right`.
+
+**Variants:**
+- `Inner` - Keeps the paired rows alone.
+- `Left` - Keeps the unpaired rows of the left input too, padded with `NULL` on the right side.
+- `Right` - Keeps the unpaired rows of the right input too, padded with `NULL` on the left side.
+- `Full` - Keeps the unpaired rows of both inputs too, padded with `NULL` on the other side.
+- `Cross` - Pairs each row of the left input with each row of the right: `CROSS JOIN`, and the
+
+**Traits:** Copy, Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &JoinKind) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Clone**
+  - `fn clone(self: &Self) -> JoinKind`
+
+
+
+### `bound::LockHints`
+
+*Struct*
+
+The locking hints written on a table reference, one flag per word.
+
+[`LockHints::default`] is the value of a reference written without a hint. `hints.rs`
+reads the words into this struct and raises 1047 and 1065.
+
+**Fields:**
+- `nolock: bool` - `NOLOCK` and `READUNCOMMITTED`, which read uncommitted rows.
+- `readcommitted: bool` - `READCOMMITTED` and `READCOMMITTEDLOCK`.
+- `repeatableread: bool` - `REPEATABLEREAD`.
+- `serializable: bool` - `SERIALIZABLE` and `HOLDLOCK`, which are the same hint under two words.
+- `snapshot: bool` - `SNAPSHOT`.
+- `updlock: bool` - `UPDLOCK`, an update lock taken while reading.
+- `xlock: bool` - `XLOCK`, an exclusive lock taken while reading.
+- `rowlock: bool` - `ROWLOCK`, which asks for row granularity.
+- `paglock: bool` - `PAGLOCK`, which asks for page granularity.
+- `tablock: bool` - `TABLOCK`, a shared lock on the whole table.
+- `tablockx: bool` - `TABLOCKX`, an exclusive lock on the whole table.
+- `readpast: bool` - `READPAST`, which skips the locked rows instead of waiting.
+- `nowait: bool` - `NOWAIT`, which raises instead of waiting.
+
+**Traits:** Copy, Eq
+
+**Trait Implementations:**
+
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Clone**
+  - `fn clone(self: &Self) -> LockHints`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LockHints) -> bool`
+- **Default**
+  - `fn default() -> LockHints`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::LogicalOp`
+
+*Enum*
+
+A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
+
+**Variants:**
+- `And` - `AND`
+- `Or` - `OR`
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LogicalOp) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> LogicalOp`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+
+
+
+### `bound::LogicalPlan`
+
+*Enum*
+
+A node of the bound logical plan: what to compute, never how.
+
+Choosing an algorithm, an index or a join order belongs to the `planner`; evaluating
+belongs to the `executor`.
+
+**Variants:**
+- `OneRow` - One row, zero column: the implicit source of a `SELECT` without `FROM`.
+- `Scan{ table: vauban_catalog::TableId, columns: Vec<ColumnBinding>, alias: String, schema: OutputSchema, hints: LockHints }` - Reads the rows of one table (`FROM t`).
+- `Values{ rows: Vec<Vec<BoundExpr>>, schema: OutputSchema }` - Constant rows (`INSERT … VALUES`).
+- `Filter{ input: Box<LogicalPlan>, predicate: BoundExpr }` - Keeps the rows of `input` for which `predicate` is true (`WHERE`, `HAVING`).
+- `Project{ input: Box<LogicalPlan>, exprs: Vec<BoundProjection>, schema: OutputSchema }` - Computes a new row from each row of `input` (the select list).
+- `Limit{ input: Box<LogicalPlan>, top: BoundTop }` - `TOP n [PERCENT] [WITH TIES]` over `input`.
+- `Join{ left: Box<LogicalPlan>, right: Box<LogicalPlan>, kind: JoinKind, on: Option<BoundExpr>, schema: OutputSchema }` - Pairs the rows of two inputs: `FROM a JOIN b ON …`, and `FROM a, b`, which is the
+- `Aggregate{ input: Box<LogicalPlan>, group_by: Vec<BoundExpr>, aggregates: Vec<AggregateCall>, schema: OutputSchema }` - Groups the rows of `input` and computes one row per group: `GROUP BY`, and a select
+- `Sort{ input: Box<LogicalPlan>, keys: Vec<SortKey> }` - Orders the rows of `input` (`ORDER BY`)..
+- `Distinct(Box<LogicalPlan>)` - Removes the duplicate rows of its input (`SELECT DISTINCT`); its schema is that of
+- `SetOp{ op: SetOpKind, all: bool, left: Box<LogicalPlan>, right: Box<LogicalPlan>, schema: OutputSchema }` - `UNION [ALL]`, `EXCEPT` and `INTERSECT`..
+- `Subquery{ input: Box<LogicalPlan>, alias: String, schema: OutputSchema }` - A derived table, `FROM (SELECT …) AS d`..
+
+**Methods:**
+
+- `fn schema(self: &Self) -> &OutputSchema` - The columns this node produces.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> LogicalPlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::OutputColumn`
+
+*Struct*
+
+One column of an [`OutputSchema`].
+
+**Fields:**
+- `name: String` - The name sent to the client, possibly empty.
+- `ty: vauban_types::TypeInfo` - The type sent to the client, nullability and collation included.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> OutputColumn`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::OutputSchema`
+
+*Struct*
+
+The columns a plan node produces, in order.
+
+**Fields:**
+- `columns: Vec<OutputColumn>` - The columns, in the order the client receives them.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> OutputSchema`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::SetOpKind`
+
+*Enum*
+
+Which set operator a [`LogicalPlan::SetOp`] applies..
+
+**Variants:**
+- `Union` - `UNION`
+- `Except` - `EXCEPT`
+- `Intersect` - `INTERSECT`
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SetOpKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SetOpKind`
+
+
+
+### `bound::SortKey`
+
+*Struct*
+
+One key of a [`LogicalPlan::Sort`]..
+
+**Fields:**
+- `expr: BoundExpr` - The expression to order by, already resolved: an `ORDER BY` written as an alias or
+- `desc: bool` - True for `DESC`. `ASC` is the default and is not kept.
+- `collation: Option<vauban_types::Collation>` - The collation of a `ORDER BY c COLLATE …`, `None` when the clause was not written,
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> SortKey`
+
+
+
+### `bound::TxnStatement`
+
+*Enum*
+
+A transaction statement, bound.
+
+The name of a transaction is kept as written and unquoted; SQL Server takes it on
+`BEGIN`, `COMMIT` and `ROLLBACK`, and requires it on `SAVE TRANSACTION`.
+
+**Variants:**
+- `Begin{ name: Option<String>, mark: Option<String> }` - `BEGIN TRAN[SACTION] [name [WITH MARK ['text']]]`.
+- `Commit{ name: Option<String> }` - `COMMIT [TRAN[SACTION] [name]]` and `COMMIT WORK`.
+- `Rollback{ name: Option<String> }` - `ROLLBACK [TRAN[SACTION] [name]]` and `ROLLBACK WORK`.
+- `Save{ name: String }` - `SAVE TRAN[SACTION] name`, which names a savepoint.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> TxnStatement`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `bound::UpdatePlan`
+
+*Struct*
+
+An `UPDATE`, bound.
+
+**Fields:**
+- `table: vauban_catalog::TableId` - The table written into.
+- `input: Box<LogicalPlan>` - The rows to update: the `Scan` of the table, under the `Filter` of the `WHERE` and,
+- `assignments: Vec<(ColumnBinding, BoundExpr)>` - One `SET c = e` per entry, in the order they were written: the column assigned and
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> UpdatePlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Methods of `bound::BoundExpr`
+
+### `bound::BoundExpr::is_predicate`
+
+*Function*
+
+`true` for the variants that only make sense in a boolean context: `Compare`,
+`Logical`, `Not`, `IsNull`, `In`, `Like`, and the two relational predicates
+`Exists` and `InSubquery`.
+
+[`BoundExprKind::ScalarSubquery`] is **not** one of them: `(SELECT 1)` is a value,
+and `WHERE (SELECT 1)` answers 4145 as `WHERE 1` does.
+
+T-SQL has no boolean type, so a predicate is recognised by its variant and not by
+its type. `expr.rs` uses this to raise error 4145 where a condition was expected;
+the other direction — a predicate used as a value, `SELECT (1 = 1)` — does not reach
+the binder, the parser rejects it as a syntax error, like SQL Server.
+
+```rust
+fn is_predicate(self: &Self) -> bool
+```
+
+
+## Methods of `bound::LogicalPlan`
+
+### `bound::LogicalPlan::schema`
+
+*Function*
+
+The columns this node produces.
+
+An operator that does not change the shape of its input (`Filter`, `Limit`,
+`Sort`, `Distinct`) delegates to that input; `OneRow` has no column at all. The
+order the operators that do build a schema put their columns in is written on each
+of them, and pinned by `tests/bound_shape_relational.rs`.
+
+```rust
+fn schema(self: &Self) -> &OutputSchema
+```
+
+
+## Module `context`
+
+### `context::BindContext`
+
+*Struct*
+
+Everything the binder consults besides the statement it binds.
+
+Borrowed, not owned: one context is built per batch by the caller (`session` in
+production, [`BindContext::scalar`] in the tests) and lives as long as the binding.
+
+**Generic Parameters:**
+- 'a
+
+**Fields:**
+- `text: &'a str` - Text of the batch, to slice the `near '…'` of messages 102 and 4145 out of a
+- `catalog: Option<&'a dyn CatalogView>` - Optional catalogue; `None` binds scalar expressions without a `FROM`.
+- `database: &'a str` - Current database (`DB_NAME()`), for three- and four-part names.
+- `default_schema: &'a str` - Default schema of the user, `dbo`.
+- `variables: &'a dyn VariableScope` - Batch variables in scope; `&NoVariables` when there are none.
+- `options: SessionOptions` - `SET` options that change typing and evaluation.
+
+**Methods:**
+
+- `fn scalar(text: &'a str, options: SessionOptions) -> Self` - A minimal context: no catalogue, no variable, default database and schema.
+
+
+
+### `context::CatalogView`
+
+*Trait*
+
+The view of the catalogue the binder needs.
+
+Each method has a default that answers as an empty catalogue would — `None`, and
+`Unknown` for the classification — so that a caller which knows one thing (the fake views
+of the tests) implements that one thing. `catalog_view.rs` implements the
+trait for a [`CatalogSnapshot`](vauban_catalog::CatalogSnapshot), which is what `session`
+hands over in production.
+
+**Methods:**
+
+- `resolve_table`: Resolves a one- to four-part table or view name against the current database and the
+- `view_definition`: The T-SQL text of the view of identifier `object`, `None` when `object` is not a
+- `classify_table_reference`: Classifies the written name in the current database and default schema.
+
+
+
+### `context::NoVariables`
+
+*Struct*
+
+A scope with no variable at all: a client's `SELECT 1`, and the tests.
+
+**Unit Struct**
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NoVariables) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> NoVariables`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **VariableScope**
+  - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> NoVariables`
+
+
+
+### `context::ResolvedTable`
+
+*Struct*
+
+What [`CatalogView::resolve_table`] found behind a written name.
+
+**Fields:**
+- `object: vauban_catalog::ObjectId` - Identifier of the object, as `sys.objects.object_id` publishes it. The argument of
+- `table: Option<vauban_catalog::TableId>` - Identifier of the rows in `storage`, for a [`ResolvedTableKind::Table`]; `None` for
+- `columns: Vec<crate::bound::ColumnBinding>` - The columns, in the order of the row `storage` hands out.
+- `kind: ResolvedTableKind` - Whether the name reached a table or a view.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> ResolvedTable`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `context::ResolvedTableKind`
+
+*Enum*
+
+What a resolved name turned out to be.
+
+**Variants:**
+- `Table` - A table, with its own rows in `storage`.
+- `View` - A view, whose rows come from the query of its definition.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ResolvedTableKind`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `context::SessionOptions`
+
+*Struct*
+
+The subset of the `SET` options that typing and evaluation depend on.
+
+`session::SetOptions` (the whole state of a connection) derives a value of this type;
+`binder` and `executor` know nothing of the session crate, which depends on them. Five
+booleans, hence `Copy` and a field of [`BindContext`] by value.
+
+**Fields:**
+- `ansi_nulls: bool` - `SET ANSI_NULLS`: `= NULL` compares as unknown instead of as `IS NULL`.
+- `ansi_warnings: bool` - `SET ANSI_WARNINGS`: an aggregate over a `NULL`, a divide by zero or a truncation
+- `arithabort: bool` - `SET ARITHABORT`: an overflow or a divide by zero ends the batch.
+- `concat_null_yields_null: bool` - `SET CONCAT_NULL_YIELDS_NULL`: `'a' + NULL` is `NULL` instead of `'a'`.
+- `numeric_roundabort: bool` - `SET NUMERIC_ROUNDABORT`: losing precision in a numeric operation raises.
+
+**Traits:** Copy, Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SessionOptions`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> Self`
+
+
+
+### `context::TableReferenceKind`
+
+*Enum*
+
+The classification needed before interpreting arguments attached to a table name.
+
+**Variants:**
+- `Table` - A table or view whose arguments may spell a table hint.
+- `TableValuedFunction` - A table-valued function whose arguments are expressions, not hints.
+- `Unknown` - No classification is available; the arguments are read as a table hint.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableReferenceKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> TableReferenceKind`
+
+
+
+### `context::VariableScope`
+
+*Trait*
+
+The variables declared in the batch being bound.
+
+`@x` is a local variable, looked up here; `@@x` is a built-in function, looked up in
+the `sysfn` registry instead.
+
+**Methods:**
+
+- `type_of`: The declared type of `name`, `@` included, or `None` when no such variable is in
+
+
+## Methods of `context::BindContext`
+
+### `context::BindContext::scalar`
+
+*Function*
+
+A minimal context: no catalogue, no variable, default database and schema.
+
+`database` is `master` and `default_schema` is `dbo`, the pair a client connecting
+without a database name gets. `session` builds production contexts from the
+connection state instead.
+
+```rust
+fn scalar(text: &'a str, options: SessionOptions) -> Self
+```
+
+
+## Module `statement`
+
+### `statement::bind`
+
+*Function*
+
+Binds one statement of a batch against `ctx`.
+
+## Errors
+
+A binding error is a `SqlError` with the number SQL Server uses (137, 195, 207, 263,
+1060, 4145, 8117…), so that a client cannot tell the two apart. An expression whose tree
+is deeper than the binder walks is 8631, carrying the line of the statement. A statement
+the binder does not bind yet is the internal error 50000 built by `unsupported`, which
+names it. The DDL of `ddl.rs` adds 2714, 2715 and 448 to that list.
+
+## Where the line of a binding error comes from
+
+From the node the check hangs on, and **there is no rule** saying which node that is
+(`crate::errors`, module header). The raising sites therefore each answer their own
+line, and this function puts the **statement**'s line on the numbers that want it
+(`crate::errors::NAMES_THE_STATEMENT`) and on those alone — the mirror of what `session`
+does for run-time errors, which want it without exception. 257 belongs to that list
+although the very call that raises it raises 402 and 8117, which do not: the number
+decides, not the site.
+
+```rust
+fn bind(stmt: &vauban_parser::Statement, ctx: &crate::context::BindContext) -> vauban_errors::SqlResult<crate::bound::BoundStatement>
+```

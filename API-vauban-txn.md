@@ -1,0 +1,1278 @@
+# vauban-txn
+
+Crate `vauban-txn`: transactions — identifiers, isolation levels, MVCC snapshots, write
+locks, conflict detection, savepoints.
+
+# Life cycle
+
+The public types and the shape of the API are what `catalog`, `binder`, `executor` and
+`session` name in their signatures. The life cycle of a transaction runs over the
+`vauban_storage::Storage` contract:
+
+- [`TransactionManager::begin`] hands out [`TxnId`](vauban_storage::TxnId)s from `1`, one
+  more at each call up to the bound documented on that method, and keeps the list of open
+  transactions returned by [`TransactionManager::active_sessions`];
+- [`TransactionManager::commit`] and [`TransactionManager::rollback`] call `storage` and
+  then close the transaction, in that order;
+- [`TransactionManager::statement_snapshot`] builds the
+  [`Snapshot`](vauban_storage::Snapshot) a statement reads through, and
+  [`TransactionManager::snapshot_horizon`] the identifier `Storage::vacuum` takes.
+
+Savepoints and deferred DDL sit on top of it (`tests/txn_actions.rs`):
+
+- [`TransactionManager::savepoint`] and [`TransactionManager::rollback_to`] wrap
+  `Storage::savepoint` / `Storage::rollback_to`;
+- [`TransactionManager::register_on_commit`] defers a [`CommitAction`] — a `DROP` the
+  caller does not apply yet — to the commit, in registration order;
+- [`TransactionManager::register_on_rollback`] keeps the [`RollbackAction`] that
+  compensates a `CREATE` already applied to `storage`, run in reverse order at rollback;
+- `rollback_to` runs the compensations registered after the savepoint and forgets the
+  registrations made after it.
+
+The **versioning** engine is carried by `storage`: a transaction sees its own writes
+before it commits and not those of another open one (`tests/txn_basic.rs`).
+
+# The lock manager
+
+[`LockManager`] is the **locking** engine, the part that carries no SQL meaning: the seven
+[`LockMode`]s and their compatibility matrix, [`LockResource::Row`] and
+[`LockResource::Table`], a FIFO queue per resource, conversion of a mode already held, and
+a wait bounded by [`LockTimeout`] or cut short by a [`LockWait`] token (`tests/lock.rs`).
+[`TransactionManager::lock_row`] takes an `X` on the row and `commit` / `rollback` give the
+locks back (`tests/lock.rs`, `commit_releases_locks`, `rollback_releases_locks`).
+
+What that manager does **not** decide is filled in around it: the numbers 1222 and 1205
+and the wait-for graph (`deadlock.rs`), the two database options and the `SNAPSHOT`
+conflict 3960 (`snapshot_modes.rs`), the table hints and escalation (`table_lock.rs`), and
+the `sys.dm_tran_*` views (`info.rs`). Until the latter three are served, the
+[`Snapshot`](vauban_storage::Snapshot) [`TransactionManager::statement_snapshot`] hands
+out is rebuilt at each call for the five [`IsolationLevel`]s alike
+(`tests/txn_basic.rs`, `the_five_levels_are_served_as_read_committed`) and
+[`TransactionManager::check_write_conflict`] answers [`WriteDecision::Proceed`].
+
+The levels are a **policy** over that manager, in `isolation.rs`:
+[`TransactionManager::read_lock`] takes the mode a level and a [`LockIntent`] ask for and
+answers [`ReadAccess`], [`TransactionManager::end_row_read`] gives back what a
+`READ COMMITTED` read took, [`TransactionManager::write_lock`] takes the `X` of a write,
+and [`TransactionManager::effective_level`] says which level a read is served at
+(`tests/isolation.rs`).
+
+The **schema** modes are at work in `schema_lock.rs`:
+[`TransactionManager::schema_stability_lock`] takes the `Sch-S` of a statement that reads
+the shape of a table and [`TransactionManager::schema_modify_lock`] the `Sch-M` of one
+that changes it, both on [`LockResource::Table`] and both held until the transaction
+commits or rolls back, whichever level it was opened at (`tests/schema_lock.rs`,
+`nolock_still_takes_sch_s`, `commit_releases_the_schema_lock`). Which statement calls
+which is the table in the documentation of that module; placing the calls belongs to the
+executor.
+
+# File map
+
+| File | Content |
+|---|---|
+| `ids.rs` | [`IsolationLevel`], [`LockTimeout`], [`WriteDecision`] |
+| `handle.rs` | [`TxnHandle`], [`TxnInfo`] |
+| `manager.rs` | [`TransactionManager`]: life cycle, snapshots and horizon; savepoints, registrations and deferred actions; the [`LockManager`] behind `lock_row` and the release at commit |
+| `actions.rs` | [`CommitAction`], [`RollbackAction`] and the log that holds them by savepoint |
+| `lock.rs` | [`LockManager`], [`LockMode`], [`LockResource`], [`LockOutcome`], [`LockWait`] |
+| `deadlock.rs` | wait-for graph, victim, 1222 and 1205 |
+| `isolation.rs` | [`LockIntent`], [`ReadAccess`], and the four methods that decide which mode a read takes and when it is released |
+| `snapshot_modes.rs` | `READ_COMMITTED_SNAPSHOT`, `ALLOW_SNAPSHOT_ISOLATION`, 3960 — empty |
+| `table_lock.rs` | `TABLOCK`, `TABLOCKX`, `ROWLOCK`, escalation — empty |
+| `schema_lock.rs` | [`TransactionManager::schema_stability_lock`] and [`TransactionManager::schema_modify_lock`], and the table of who takes which |
+| `info.rs` | `TxnInfo` and `LockInfo` for `sys.dm_tran_*` — empty |
+
+Visibility is served by two engines: MVCC snapshots for what a statement reads, and locks
+for what a transaction holds against others.
+
+## Contents
+
+- [`actions`](#module-actions)
+- [`handle`](#module-handle)
+- [`ids`](#module-ids)
+- [`isolation`](#module-isolation)
+- [`lock`](#module-lock)
+- [`lock::LockManager`](#methods-of-locklockmanager)
+- [`lock::LockWait`](#methods-of-locklockwait)
+- [`manager`](#module-manager)
+- [`manager::TransactionManager`](#methods-of-managertransactionmanager)
+
+## Module `actions`
+
+### `actions::CommitAction`
+
+*Enum*
+
+An action a transaction defers to its `COMMIT`, so that the object it names stays readable
+until then.
+
+Registered with
+[`TransactionManager::register_on_commit`](crate::TransactionManager::register_on_commit)
+in place of the `storage.drop_*` call, which the manager makes at commit time
+(`tests/txn_actions.rs`, `drop_deferred_until_commit`). A transaction that rolls back does
+not run them, so the object stays (`tests/txn_actions.rs`,
+`a_rolled_back_deferred_drop_keeps_the_table`).
+
+The three variants are the three droppable objects of [`Storage`].
+[`CommitAction::DropDatabase`] serves the bootstrap and the unit tests: `DROP DATABASE`
+inside a user transaction is refused by the executor with error 226, so the catalogue
+registers no database action in that case.
+
+**Variants:**
+- `DropTable(vauban_storage::TableId)` - Call [`Storage::drop_table`] for this table.
+- `DropIndex(vauban_storage::IndexId)` - Call [`Storage::drop_index`] for this index.
+- `DropDatabase(vauban_storage::DbId)` - Call [`Storage::drop_database`] for this database.
+
+**Traits:** Copy, Eq
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &CommitAction) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> CommitAction`
+
+
+
+### `actions::RollbackAction`
+
+*Enum*
+
+An action that compensates, at `ROLLBACK`, an object created immediately in `storage`.
+
+Registered with
+[`TransactionManager::register_on_rollback`](crate::TransactionManager::register_on_rollback)
+right after the `storage.create_*` that it undoes. The manager runs it when the
+transaction rolls back, wholly or down to a savepoint taken before the registration
+(`tests/txn_actions.rs`, `create_compensated_on_rollback`,
+`savepoint_undoes_later_creates`). A transaction that commits does not run them
+(`tests/txn_actions.rs`, `a_committed_compensation_leaves_the_table`).
+
+Same three variants as [`CommitAction`], for the same objects; the two enumerations are
+kept apart so that a caller cannot register a deferred drop where a compensation was
+meant.
+
+**Variants:**
+- `DropTable(vauban_storage::TableId)` - Call [`Storage::drop_table`] to undo a `create_table`.
+- `DropIndex(vauban_storage::IndexId)` - Call [`Storage::drop_index`] to undo a `create_index`.
+- `DropDatabase(vauban_storage::DbId)` - Call [`Storage::drop_database`] to undo a `create_database`.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &RollbackAction) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> RollbackAction`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+
+
+## Module `handle`
+
+### `handle::TxnHandle`
+
+*Struct*
+
+An open transaction, as seen by the caller.
+
+Handed out by [`TransactionManager::begin`](crate::TransactionManager::begin), the only
+way to mint a new one — the derived `Clone` copies an existing handle, it does not open a
+transaction. `id` and `isolation` are public because the executor and `session` read
+them.
+
+The handle carries no state of its own: [`TransactionManager`](crate::TransactionManager)
+holds the counter, the list of open transactions and the storage, and the handle names the
+transaction it belongs to, and the savepoint stack lives in the manager too. The type
+stays `#[non_exhaustive]` so that a later field, public or `pub(crate)`, does not break a
+caller.
+
+A handle outlives the transaction it names: after
+[`TransactionManager::commit`](crate::TransactionManager::commit) the manager no longer
+holds the transaction open, and a second `commit` of the same handle — or of a clone of it
+— fails with an internal bug (`tests/txn_basic.rs`, `commit_twice_is_a_bug`).
+
+**Fields:**
+- `id: vauban_storage::TxnId` - Identifier of the transaction, assigned by
+- `isolation: crate::IsolationLevel` - Isolation level asked for when the transaction started.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> TxnHandle`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TxnHandle) -> bool`
+
+
+
+### `handle::TxnInfo`
+
+*Struct*
+
+One open transaction, as published to the `sys.dm_tran_*` views by
+[`TransactionManager::active_sessions`](crate::TransactionManager::active_sessions).
+
+Separate from [`TxnHandle`]: a handle lets its owner act on the transaction, a `TxnInfo`
+describes it without giving that power. `#[non_exhaustive]` for the same reason as
+[`TxnHandle`]: the columns those views need (start time, state, session) are added when
+the views are served.
+
+**Fields:**
+- `id: vauban_storage::TxnId` - Identifier of the transaction.
+- `isolation: crate::IsolationLevel` - Isolation level asked for when the transaction started.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> TxnInfo`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TxnInfo) -> bool`
+
+
+## Module `ids`
+
+### `ids::IsolationLevel`
+
+*Enum*
+
+The isolation level of a transaction, as named by `SET TRANSACTION ISOLATION LEVEL`.
+
+The five variants are the five levels of the T-SQL statement. The behaviour attached to
+each level — shared locks held or released, snapshot taken per statement or per
+transaction — is decided by the read policy of `isolation.rs`.
+
+## What the snapshot serves
+
+`TransactionManager::begin` accepts the five variants and keeps the one it was given on
+the handle. The snapshot served is that of [`IsolationLevel::ReadCommitted`]: a fresh one
+per statement, for the five of them alike (`tests/txn_basic.rs`,
+`the_five_levels_are_served_as_read_committed`). What tells them apart is the lock policy
+— no shared lock for `ReadUncommitted`, shared locks held to the end for `RepeatableRead`
+and `Serializable` (`tests/isolation.rs`) — and, once the database options are served, a
+snapshot pinned at `begin` for `Snapshot`.
+
+**Variants:**
+- `ReadUncommitted` - `READ UNCOMMITTED`: no shared lock, dirty reads allowed.
+- `ReadCommitted` - `READ COMMITTED`: the default level of a SQL Server session.
+- `RepeatableRead` - `REPEATABLE READ`: shared locks held until the end of the transaction.
+- `Serializable` - `SERIALIZABLE`: `REPEATABLE READ` plus the range locks that forbid phantom rows.
+- `Snapshot` - `SNAPSHOT`: one snapshot taken when the transaction starts; needs the database option
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IsolationLevel) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> IsolationLevel`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `ids::LockTimeout`
+
+*Enum*
+
+How long a writer waits for a row lock before giving up, the value of `SET LOCK_TIMEOUT`.
+
+`Millis(0)` and [`LockTimeout::NoWait`] are kept apart because they come from two
+different places: the session setting `SET LOCK_TIMEOUT` and the `NOWAIT` table hint.
+What each of them reports is decided by the lock manager.
+
+**Variants:**
+- `Infinite` - Wait forever, the default of a session (`SET LOCK_TIMEOUT -1`).
+- `Millis(u32)` - Wait at most this many milliseconds, then fail.
+- `NoWait` - Do not wait, from the `NOWAIT` table hint.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LockTimeout) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> LockTimeout`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+
+
+
+### `ids::WriteDecision`
+
+*Enum*
+
+What a writer must do with a row, once the manager has checked it for conflicts.
+
+**Variants:**
+- `Proceed` - The row may be written as it was read.
+- `Reread(vauban_storage::RowId)` - The row changed since it was read: read this [`RowId`] again, then decide again.
+- `Conflict` - The write cannot proceed under this isolation level.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &WriteDecision) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> WriteDecision`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+
+
+## Module `isolation`
+
+### `isolation::LockIntent`
+
+*Struct*
+
+What the plan asked for on one table, as the executor hands it to the manager.
+
+The type lives in `txn` and not in `binder`: `vauban-txn` does not depend on
+`vauban-binder`, and the executor translates the `LockHints` the binder attached to a
+table reference into this structure. Nothing here parses a hint or names one in SQL.
+
+[`LockIntent::default`] carries no hint: `level` is `None`, so the level of the
+transaction decides, and the seven flags are `false`. The fields are public and the
+structure is built by its literal, so a caller that sets one field writes
+`LockIntent { updlock: true, ..LockIntent::default() }`.
+
+**Fields:**
+- `level: Option<crate::IsolationLevel>` - The level named by a `NOLOCK` / `READUNCOMMITTED`, `READCOMMITTED`,
+- `holdlock: bool` - `HOLDLOCK`: read as the `SERIALIZABLE` hint when [`LockIntent::level`] is `None`.
+- `updlock: bool` - `UPDLOCK`: take a `U` in place of the `S`, held to the end of the transaction.
+- `xlock: bool` - `XLOCK`: take an `X` in place of the `S`, held to the end of the transaction.
+- `readpast: bool` - `READPAST`: a row lock that cannot be had at once gives [`ReadAccess::Skip`].
+- `nowait: bool` - `NOWAIT`: do not wait for a lock ([`LockTimeout::NoWait`]), which `deadlock.rs`
+- `tablock: bool` - `TABLOCK`: carried here without effect.
+- `tablockx: bool` - `TABLOCKX`: carried here without effect.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> LockIntent`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LockIntent) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> LockIntent`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `isolation::ReadAccess`
+
+*Enum*
+
+What the caller may do with the row it asked to read.
+
+**Variants:**
+- `Locked` - The row is locked for this read: read the version the snapshot shows.
+- `Dirty` - No lock was taken: read the latest version, committed or not. Reading it is the
+- `Skip` - The row is locked by another transaction and `READPAST` asked to leave it out: the
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ReadAccess) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ReadAccess`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+
+
+## Module `lock`
+
+### `lock::LockManager`
+
+*Struct*
+
+The lock manager of one server: modes, resources, compatibility, fair queue, conversion
+and wait.
+
+Shared between threads behind an [`Arc`]; each method takes `&self`. See the module
+documentation for the rules it applies.
+
+**Methods:**
+
+- `fn new() -> Self` - A manager holding nothing.
+- `fn lock(self: &Self, txn: TxnId, resource: LockResource, mode: LockMode, timeout: LockTimeout, wait: &LockWait) -> SqlResult<()>` - Takes `mode` on `resource` for `txn`, waiting as `timeout` allows.
+- `fn try_acquire(self: &Self, txn: TxnId, resource: LockResource, mode: LockMode, timeout: LockTimeout, wait: &LockWait) -> LockOutcome` - Takes `mode` on `resource` for `txn` and reports how it ended, without turning the
+- `fn unlock(self: &Self, txn: TxnId, resource: LockResource) -> SqlResult<()>` - Gives back what `txn` holds on `resource` and hands it to the candidates it was
+- `fn release_all(self: &Self, txn: TxnId)` - Gives back the locks of `txn` and wakes the candidates it was blocking.
+- `fn held(self: &Self, txn: TxnId) -> Vec<(LockResource, LockMode)>` - What `txn` holds right now, resource by resource in a stable order.
+- `fn waiters(self: &Self) -> Vec<(TxnId, LockResource, LockMode)>` - Who is waiting, for what, in what mode: resource by resource in a stable order,
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> LockManager`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `lock::LockMode`
+
+*Enum*
+
+A lock mode of SQL Server.
+
+`SIX`, the range modes and the bulk-update mode of SQL Server are not modelled (module
+documentation above).
+
+**Variants:**
+- `S` - Shared: read the resource.
+- `X` - Exclusive: change the resource.
+- `U` - Update: read with the intention of changing, so that two readers do not both
+- `IS` - Intent shared: a shared lock is held, or will be, lower down.
+- `IX` - Intent exclusive: an exclusive lock is held, or will be, lower down.
+- `SchS` - Schema stability: the schema of the object must not change while it is read.
+- `SchM` - Schema modification: the schema of the object is being changed.
+
+**Methods:**
+
+- `fn covers(self: Self, other: LockMode) -> bool` - `true` when holding `self` already gives what `other` asks for.
+- `fn is_data(self: Self) -> bool` - `true` when this mode is one of `IS`, `S`, `U`, `IX`, `X`.
+- `fn join(self: Self, other: LockMode) -> LockMode` - The weakest mode that covers both, inside one family.
+- `fn compatible_with(self: Self, held: LockMode) -> bool` - `true` when a transaction may hold `self` while **another** transaction holds
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LockMode) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> LockMode`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &LockMode) -> $crate::cmp::Ordering`
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &LockMode) -> $crate::option::Option<$crate::cmp::Ordering>`
+
+
+
+### `lock::LockOutcome`
+
+*Enum*
+
+How a [`LockManager::try_acquire`] ended.
+
+**Variants:**
+- `Granted` - The lock is held by the transaction that asked for it.
+- `TimedOut` - The wait reached the end of its [`LockTimeout`] — what `deadlock.rs` turns into 1222.
+- `Deadlock{ victim: vauban_storage::TxnId }` - The wait was refused because it would close a cycle — what `deadlock.rs` turns into
+- `Cancelled` - The wait was interrupted by the cancellation token of the caller ([`LockWait`]).
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LockOutcome) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> LockOutcome`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `lock::LockResource`
+
+*Enum*
+
+What a lock is taken on: one row, or one whole table.
+
+The two are **unrelated** resources for this file: locking `Row(t, 1)` leaves
+`Table(t)` free (`tests/lock.rs`, `row_and_table_are_distinct_resources`). The intent
+lock a row lock implies on its table is not derived here.
+
+**Variants:**
+- `Row(vauban_storage::TableId, vauban_storage::RowId)` - One row of one table.
+- `Table(vauban_storage::TableId)` - One whole table.
+
+**Traits:** Copy, Eq
+
+**Trait Implementations:**
+
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &LockResource) -> $crate::option::Option<$crate::cmp::Ordering>`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LockResource) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> LockResource`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Ord**
+  - `fn cmp(self: &Self, other: &LockResource) -> $crate::cmp::Ordering`
+
+
+
+### `lock::LockWait`
+
+*Struct*
+
+The cancellation token a caller hands to a wait, so that another thread may cut it
+short.
+
+[`LockWait::none`] is the token of a caller that does not cancel — what
+[`crate::TransactionManager::lock_row`] passes, since its signature has no parameter
+for one. A session clones the flag it already raises on ATTENTION into
+[`LockWait::from_flag`]; the cancellation token of the execution context is what should
+replace this type when it exists.
+
+**Methods:**
+
+- `fn none() -> Self` - A token nothing has cancelled yet.
+- `fn from_flag(cancelled: Arc<AtomicBool>) -> Self` - A token over a flag the caller already owns, shared with it.
+- `fn cancel(self: &Self)` - Asks the wait started with this token to give up at its next slice.
+- `fn is_cancelled(self: &Self) -> bool` - `true` once [`LockWait::cancel`] was called on this token or a clone of it.
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> LockWait`
+- **Clone**
+  - `fn clone(self: &Self) -> LockWait`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Methods of `lock::LockManager`
+
+### `lock::LockManager::lock`
+
+*Function*
+
+Takes `mode` on `resource` for `txn`, waiting as `timeout` allows.
+
+Calls [`LockManager::try_acquire`] and turns an outcome other than
+[`LockOutcome::Granted`] into the error of `deadlock::to_error` — the
+numbers 1222 and 1205.
+
+## Errors
+
+The error of `deadlock::to_error` when the lock was not granted: the timeout ran
+out, the wait was cancelled, or a cycle was found.
+
+```rust
+fn lock(self: &Self, txn: TxnId, resource: LockResource, mode: LockMode, timeout: LockTimeout, wait: &LockWait) -> SqlResult<()>
+```
+
+
+
+### `lock::LockManager::try_acquire`
+
+*Function*
+
+Takes `mode` on `resource` for `txn` and reports how it ended, without turning the
+refusal into an error. The probe of `tests/lock.rs` and of `deadlock.rs`.
+
+- a mode the transaction already covers here returns [`LockOutcome::Granted`] at
+  once, queue untouched (`tests/lock.rs`, `reentrant_lock_is_free`);
+- a stronger mode is a conversion, placed ahead of the plain candidates;
+- otherwise the request joins the back of the FIFO queue of the resource and is
+  granted when it reaches the front and the holders allow it.
+
+[`LockTimeout::NoWait`] never parks the thread (`tests/lock.rs`,
+`nowait_returns_at_once`); [`LockTimeout::Millis`] parks it until the deadline
+(`tests/lock.rs`, `millis_times_out`); [`LockTimeout::Infinite`] parks it until the
+lock is granted or `wait` is cancelled.
+
+```rust
+fn try_acquire(self: &Self, txn: TxnId, resource: LockResource, mode: LockMode, timeout: LockTimeout, wait: &LockWait) -> LockOutcome
+```
+
+
+
+### `lock::LockManager::unlock`
+
+*Function*
+
+Gives back what `txn` holds on `resource` and hands it to the candidates it was
+blocking.
+
+Both families go: a transaction that held `IX` and `Sch-S` on the same resource
+holds neither afterwards. A queued request of `txn` on this resource — a conversion
+another thread of the same transaction is waiting for — leaves the queue too.
+
+## Errors
+
+`InternalError::Bug` when `txn` holds nothing on `resource`: giving back a lock
+that was never taken is a caller bug, as a second `commit` of one handle is for
+`TransactionManager::commit` (`tests/lock.rs`, `unlock_without_a_lock_is_a_bug`).
+
+```rust
+fn unlock(self: &Self, txn: TxnId, resource: LockResource) -> SqlResult<()>
+```
+
+
+## Methods of `lock::LockWait`
+
+### `lock::LockWait::cancel`
+
+*Function*
+
+Asks the wait started with this token to give up at its next slice.
+
+```rust
+fn cancel(self: &Self)
+```
+
+
+
+### `lock::LockWait::from_flag`
+
+*Function*
+
+A token over a flag the caller already owns, shared with it.
+
+```rust
+fn from_flag(cancelled: Arc<AtomicBool>) -> Self
+```
+
+
+
+### `lock::LockWait::none`
+
+*Function*
+
+A token nothing has cancelled yet.
+
+```rust
+fn none() -> Self
+```
+
+
+## Module `manager`
+
+### `manager::TransactionManager`
+
+*Struct*
+
+Assigns transaction identifiers, tracks open transactions, builds the [`Snapshot`] a
+statement reads through and drives commit and rollback down to [`Storage`].
+
+Two visibility engines meet here: the versioning engine carried by `storage`, and the
+lock manager (shared locks held or released, 1222, 1205).
+
+**Methods:**
+
+- `fn set_deadlock_priority(self: &Self, txn: &TxnHandle, priority: i16)` - Sets the `DEADLOCK_PRIORITY` of an open transaction, read when a cycle has to pick a
+- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
+- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
+- `fn effective_level(self: &Self, txn: &TxnHandle, hints: &LockIntent) -> IsolationLevel` - The level this read is served at: the level of the hints when they name one, the
+- `fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent) -> SqlResult<ReadAccess>` - Takes the locks the level and the hints ask for before `txn` reads one row, and says
+- `fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> SqlResult<()>` - Gives back the shared lock of a row read that was to end with the row.
+- `fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent) -> SqlResult<()>` - Takes the exclusive lock `txn` needs to change one row, held until it commits or
+- `fn new(storage: Arc<dyn Storage>) -> Self` - A manager over `storage`, with no transaction open, `1` as the next identifier and
+- `fn locks(self: &Self) -> &LockManager` - The lock manager of this server, for the callers that name a mode or a resource
+- `fn begin(self: &Self, isolation: IsolationLevel) -> TxnHandle` - Opens a transaction at `isolation` and returns its handle.
+- `fn commit(self: &Self, txn: TxnHandle) -> SqlResult<()>` - Commits `txn`: runs the drops it deferred, makes its writes durable in `storage`, then
+- `fn rollback(self: &Self, txn: TxnHandle) -> SqlResult<()>` - Rolls `txn` back: compensates the objects it created, undoes its writes in `storage`,
+- `fn savepoint(self: &Self, txn: &TxnHandle) -> SqlResult<SavepointId>` - Marks a savepoint in `txn` and returns its identifier, the one `SAVE TRANSACTION`
+- `fn rollback_to(self: &Self, txn: &TxnHandle, sp: SavepointId) -> SqlResult<()>` - Rolls `txn` back to the savepoint `sp`, which stays valid.
+- `fn register_on_commit(self: &Self, txn: &TxnHandle, action: CommitAction) -> SqlResult<()>` - Registers an action for `txn` to run when it commits, in place of a `storage.drop_*`
+- `fn register_on_rollback(self: &Self, txn: &TxnHandle, action: RollbackAction) -> SqlResult<()>` - Registers the action that compensates, at rollback, an object `txn` has just created in
+- `fn statement_snapshot(self: &Self, txn: &TxnHandle) -> Snapshot` - The snapshot the next statement of `txn` reads through.
+- `fn lock_row(self: &Self, txn: &TxnHandle, table: TableId, id: RowId, timeout: LockTimeout) -> SqlResult<()>` - Takes an exclusive lock on one row for `txn`, waiting as `timeout` allows.
+- `fn check_write_conflict(self: &Self, txn: &TxnHandle, table: TableId, id: RowId) -> SqlResult<WriteDecision>` - Decides what `txn` may do with a row it wants to write. Answers
+- `fn snapshot_horizon(self: &Self) -> TxnId` - The horizon to pass to [`Storage::vacuum`]: the smallest identifier still open, or the
+- `fn active_sessions(self: &Self) -> Vec<TxnInfo>` - The transactions started and not yet closed, oldest first, for the `sys.dm_tran_*`
+
+
+## Methods of `manager::TransactionManager`
+
+### `manager::TransactionManager::active_sessions`
+
+*Function*
+
+The transactions started and not yet closed, oldest first, for the `sys.dm_tran_*`
+views.
+
+[`TransactionManager::begin`] appends to the list;
+[`TransactionManager::commit`] and [`TransactionManager::rollback`] remove their entry
+once `storage` has accepted the outcome (`tests/txn_basic.rs`,
+`commit_and_rollback_close_the_transaction`).
+
+```rust
+fn active_sessions(self: &Self) -> Vec<TxnInfo>
+```
+
+
+
+### `manager::TransactionManager::begin`
+
+*Function*
+
+Opens a transaction at `isolation` and returns its handle.
+
+Identifiers are handed out from `TxnId(1)`, one more at each call, so that a
+transaction started later carries the larger identifier — what the snapshot rule of
+`storage` compares (`vauban_storage::Snapshot`). The first `u64::MAX` calls on one
+manager hand out `TxnId(1)` up to `TxnId(u64::MAX)`; from the call after those, the
+counter is saturated and `begin` hands out `TxnId(u64::MAX)` again instead of wrapping
+round to an identifier already used (unit test `saturated_counter_repeats_its_bound`).
+
+The transaction is added to the list returned by
+[`TransactionManager::active_sessions`]. `storage` is not called: it discovers the
+transaction at its first write (crate documentation of `vauban_storage`).
+
+## Isolation
+
+`isolation` is kept on the handle and the five variants are accepted. The snapshot
+served is that of [`IsolationLevel::ReadCommitted`]:
+[`TransactionManager::statement_snapshot`] rebuilds one at each call, for the five of
+them alike (`tests/txn_basic.rs`, `the_five_levels_are_served_as_read_committed`).
+What tells the levels apart is the lock policy of `isolation.rs`.
+
+```rust
+fn begin(self: &Self, isolation: IsolationLevel) -> TxnHandle
+```
+
+
+
+### `manager::TransactionManager::check_write_conflict`
+
+*Function*
+
+Decides what `txn` may do with a row it wants to write. Answers
+[`WriteDecision::Proceed`] (`tests/txn_basic.rs`,
+`check_write_conflict_lets_the_writer_proceed`).
+
+The barrier that holds is in `storage`: a write on a version another transaction has
+already superseded is refused by [`Storage::update`] / [`Storage::delete`] as a
+caller bug, and a duplicate key is refused with 2601 (documentation of
+`vauban_storage::Storage`). [`WriteDecision::Reread`] and
+[`WriteDecision::Conflict`] — the `SNAPSHOT` conflict and its error 3960 — are not
+served yet.
+
+## Errors
+
+None (`tests/txn_basic.rs`, `check_write_conflict_lets_the_writer_proceed`); the
+signature keeps the room 3960 will need.
+
+```rust
+fn check_write_conflict(self: &Self, txn: &TxnHandle, table: TableId, id: RowId) -> SqlResult<WriteDecision>
+```
+
+
+
+### `manager::TransactionManager::commit`
+
+*Function*
+
+Commits `txn`: runs the drops it deferred, makes its writes durable in `storage`, then
+closes it.
+
+The [`CommitAction`]s registered with
+[`TransactionManager::register_on_commit`] run first, in registration order
+(`tests/txn_actions.rs`, `drop_deferred_until_commit`,
+`commit_actions_run_in_registration_order`), and the [`RollbackAction`]s are dropped
+unrun (`tests/txn_actions.rs`, `a_committed_compensation_leaves_the_table`).
+
+[`Storage::commit`] is called next and the transaction leaves
+[`TransactionManager::active_sessions`] afterwards, under the same lock (module
+documentation above). A transaction that wrote nothing commits fine: `storage` accepts
+it (unit test `horizon_and_xmin_fall_back_on_the_next_id`). A snapshot another
+transaction took while `txn` was open keeps hiding the writes of `txn` after the
+commit; the snapshot it takes next shows them (`tests/txn_basic.rs`,
+`other_in_progress_is_invisible`).
+
+## Errors
+
+`InternalError::Bug` when `txn` is not open here — a second `commit` of the same
+handle, or a handle from another manager (`tests/txn_basic.rs`,
+`commit_twice_is_a_bug`) — or when a deferred drop names an object `storage` no longer
+knows (`tests/txn_actions.rs`, `a_deferred_drop_of_a_gone_table_is_a_bug`). The error
+of [`Storage::commit`] otherwise. In each of these cases the transaction stays open
+(`tests/txn_basic.rs`, `a_refused_storage_commit_keeps_the_transaction_open`), and the
+deferred drops already run are not undone.
+
+```rust
+fn commit(self: &Self, txn: TxnHandle) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::effective_level`
+
+*Function*
+
+The level this read is served at: the level of the hints when they name one, the
+level of the transaction otherwise.
+
+`HOLDLOCK` is the `SERIALIZABLE` hint under another name and is read as that level
+when `hints.level` is `None`. Two hints that name two levels are refused with 1047
+before the executor is reached (module documentation), so the order between the two
+fields decides nothing a client can reach.
+
+This is the point the database options come back to: `READ_COMMITTED_SNAPSHOT` turns
+a `ReadCommitted` answered here into a versioned read, and `ALLOW_SNAPSHOT_ISOLATION`
+is what makes [`IsolationLevel::Snapshot`] a level a transaction may be opened at.
+Keeping this method to that one job is why it reads no database option.
+
+```rust
+fn effective_level(self: &Self, txn: &TxnHandle, hints: &LockIntent) -> IsolationLevel
+```
+
+
+
+### `manager::TransactionManager::end_row_read`
+
+*Function*
+
+Gives back the shared lock of a row read that was to end with the row.
+
+Does nothing when the row read took no lock, when its lock is held to the end of the
+transaction, or when the transaction has since converted the row to a stronger mode
+— an `UPDATE` that read the row and then wrote it keeps its `X`
+(`tests/isolation.rs`, `a_row_converted_to_x_keeps_its_lock`). The intent lock on the
+table stays held in each of these cases (`tests/isolation.rs`,
+`end_row_read_keeps_the_intent_lock`).
+
+## Errors
+
+The error of [`crate::lock::LockManager::unlock`], which reports a caller bug when
+the transaction holds nothing on the row. This method reads the mode held before it
+calls `unlock`, so that error is reached by a caller that gave the lock back itself
+between the two calls.
+
+```rust
+fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::lock_row`
+
+*Function*
+
+Takes an exclusive lock on one row for `txn`, waiting as `timeout` allows.
+
+The short path over [`LockManager::lock`]: `LockResource::Row(table, id)`,
+[`LockMode::X`], and a fresh [`LockWait`] token this method keeps to itself — its
+signature has no parameter for one, so a caller that wants its wait interruptible
+goes through [`TransactionManager::locks`] with a token of its own
+(`tests/lock.rs`, `a_cancelled_wait_returns_cancelled`).
+
+Re-entrant: a transaction that already holds the row does not wait for itself
+(`tests/lock.rs`, `reentrant_lock_is_free`). The lock is given back by
+[`TransactionManager::commit`] and [`TransactionManager::rollback`]
+(`tests/lock.rs`, `commit_releases_locks`, `rollback_releases_locks`), not at the end
+of the statement: releasing a shared lock earlier is the `READ COMMITTED` rule of
+`isolation.rs`.
+
+## Errors
+
+The error of [`LockManager::lock`] when the lock was refused: the timeout ran out,
+a cycle was found, or the wait was cut short (`deadlock::to_error`).
+
+```rust
+fn lock_row(self: &Self, txn: &TxnHandle, table: TableId, id: RowId, timeout: LockTimeout) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::locks`
+
+*Function*
+
+The lock manager of this server, for the callers that name a mode or a resource
+themselves: the table hints, the schema locks, the `sys.dm_tran_*` views and the
+tests.
+
+[`TransactionManager::lock_row`] is the short path for one case: an `X` on one row.
+
+```rust
+fn locks(self: &Self) -> &LockManager
+```
+
+
+
+### `manager::TransactionManager::read_lock`
+
+*Function*
+
+Takes the locks the level and the hints ask for before `txn` reads one row, and says
+what the caller may do with it.
+
+[`ReadAccess::Dirty`] when the effective level is `ReadUncommitted` and no `UPDLOCK`
+or `XLOCK` hint asked for a mode: no row lock, no intent lock, no wait
+(`tests/isolation.rs`, `read_uncommitted_does_not_block`,
+`nolock_hint_overrides_the_level`). [`ReadAccess::Skip`] when `READPAST` was asked
+for and the row lock was refused at once (`tests/isolation.rs`,
+`readpast_skips_instead_of_waiting`). [`ReadAccess::Locked`] otherwise, with the
+intent lock on the table and the row lock of the table in the module documentation
+held.
+
+The `S` taken for a `ReadCommitted` read is given back by
+[`TransactionManager::end_row_read`]; the one taken for a `RepeatableRead` or a
+`Serializable` read, and a `U` or an `X` a hint asked for, are given back when the
+transaction ends (`tests/isolation.rs`, `read_committed_blocks_on_x_then_releases`,
+`repeatable_read_holds_the_share_lock`, `updlock_is_held_to_the_end`,
+`commit_releases_every_level`).
+
+When the same row is read twice by the same transaction, the read whose lock is held
+to the end of the transaction decides: it takes out the entry a releasing read of
+that row left, so [`TransactionManager::end_row_read`] gives nothing back. That holds
+in both orders (`tests/isolation.rs`,
+`a_held_read_overrules_an_earlier_released_read_of_the_same_row`,
+`a_plain_repeatable_read_overrules_an_earlier_read_committed_hint`), which is the two
+double-read rows of the module documentation. Two releasing reads of one row share
+one entry, a shape `SHARED_UNTIL_END_OF_ROW` documents.
+
+## Errors
+
+The error of a refused lock — 1222 or 1205, from `deadlock::to_error`
+(`tests/isolation.rs`, `nowait_yields_1222`). `READPAST` turns the refusal of the
+**row** lock into [`ReadAccess::Skip`] instead; the intent lock on the table waits as
+the timeout allows, since `READPAST` leaves out rows, not tables.
+
+```rust
+fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent) -> SqlResult<ReadAccess>
+```
+
+
+
+### `manager::TransactionManager::register_on_commit`
+
+*Function*
+
+Registers an action for `txn` to run when it commits, in place of a `storage.drop_*`
+call the caller does not make now.
+
+This is how `DROP` becomes transactional at the SQL level while
+[`Storage::drop_table`] and its siblings take effect at once: the object keeps
+answering reads until the commit (`tests/txn_actions.rs`,
+`drop_deferred_until_commit`), and a `ROLLBACK` leaves it alone.
+
+## Errors
+
+`InternalError::Bug` when `txn` is not open here.
+
+```rust
+fn register_on_commit(self: &Self, txn: &TxnHandle, action: CommitAction) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::register_on_rollback`
+
+*Function*
+
+Registers the action that compensates, at rollback, an object `txn` has just created in
+`storage`.
+
+This is how `CREATE` becomes transactional at the SQL level: the object exists at
+once, and a `ROLLBACK` — whole or down to a savepoint taken before this call — drops
+it again (`tests/txn_actions.rs`, `create_compensated_on_rollback`). A `COMMIT` leaves
+it alone.
+
+## Errors
+
+`InternalError::Bug` when `txn` is not open here.
+
+```rust
+fn register_on_rollback(self: &Self, txn: &TxnHandle, action: RollbackAction) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::rollback`
+
+*Function*
+
+Rolls `txn` back: compensates the objects it created, undoes its writes in `storage`,
+then closes it.
+
+The [`RollbackAction`]s registered with
+[`TransactionManager::register_on_rollback`] run first, in **reverse** registration
+order (`tests/txn_actions.rs`, `create_compensated_on_rollback`,
+`rollback_actions_run_in_reverse_order`), and the [`CommitAction`]s are dropped unrun
+(`tests/txn_actions.rs`, `a_rolled_back_deferred_drop_keeps_the_table`). Then the same
+order and the same lock as [`TransactionManager::commit`]: after the call, a row `txn`
+inserted is hidden from a later snapshot and a row it deleted is back
+(`tests/txn_basic.rs`, `rollback_hides_the_row`).
+
+## Errors
+
+`InternalError::Bug` when `txn` is not open here or when a compensation names an
+object `storage` no longer knows; the error of [`Storage::rollback`] otherwise. In
+each of these cases the transaction stays open.
+
+A compensation that fails in the middle of the reverse run stops it there: the ones
+already run stay run, the ones registered before it have not run, and the log keeps
+them all. A second `rollback` therefore replays the compensations already run and
+fails again on them; what closes such a transaction is a `commit`, which runs no
+compensation and leaves behind the objects the transaction created
+(`tests/txn_actions.rs`, `a_failed_compensation_leaves_the_transaction_to_a_commit`:
+three compensations, the second one refused, the first table still there after the
+commit). Resuming the run where it stopped would need the log to keep what it has
+run, which it does not do.
+
+```rust
+fn rollback(self: &Self, txn: TxnHandle) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::rollback_to`
+
+*Function*
+
+Rolls `txn` back to the savepoint `sp`, which stays valid.
+
+Two halves, in this order: the compensations registered after `sp` run, last
+registered first, then [`Storage::rollback_to`] undoes the writes made after `sp`.
+The registrations made after `sp` — compensations and deferred drops alike — are then
+forgotten, so a later `commit` or `rollback` of `txn` does not run them
+(`tests/txn_actions.rs`, `nested_savepoints_are_ordered`). What was registered
+**before** `sp` is untouched and still runs when `txn` ends
+(`tests/txn_actions.rs`, `savepoint_undoes_later_creates`).
+
+`sp` itself stays usable, so a caller can return to it several times, as
+[`Storage::rollback_to`] allows; the savepoints taken after it become unknown here.
+
+## Errors
+
+`InternalError::Bug` when `txn` is not open here, when `sp` is not a savepoint this
+manager holds for `txn` — another transaction's, a made-up one, or one invalidated by
+an earlier call (`tests/txn_actions.rs`, `rollback_to_an_unknown_savepoint_is_a_bug`) —
+or when a compensation names an object `storage` no longer knows; the error of
+[`Storage::rollback_to`] otherwise.
+
+That last error arrives **after** the log has been cut: the compensations of the
+entries after `sp` have run and those entries are already forgotten, so the objects
+created after `sp` are gone while `storage` refused to undo the writes, and calling
+`rollback_to(sp)` again returns the same error and compensates nothing more
+(`tests/txn_actions.rs`, `a_refused_storage_rollback_to_leaves_the_log_truncated`).
+A compensation that fails stops the run, in which case nothing is forgotten, with the
+consequences described on [`TransactionManager::rollback`].
+
+```rust
+fn rollback_to(self: &Self, txn: &TxnHandle, sp: SavepointId) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::savepoint`
+
+*Function*
+
+Marks a savepoint in `txn` and returns its identifier, the one `SAVE TRANSACTION`
+names.
+
+Calls [`Storage::savepoint`], which marks the writes made so far, and keeps the
+identifier it returns in the action log of `txn` at its current end. From there,
+[`TransactionManager::rollback_to`] of this savepoint undoes the writes **and**
+compensates the objects created after this call (`tests/txn_actions.rs`,
+`savepoint_undoes_later_creates`).
+
+## Errors
+
+`InternalError::Bug` when `txn` is not open here; the error of [`Storage::savepoint`]
+otherwise, in which case no mark is kept.
+
+```rust
+fn savepoint(self: &Self, txn: &TxnHandle) -> SqlResult<SavepointId>
+```
+
+
+
+### `manager::TransactionManager::schema_modify_lock`
+
+*Function*
+
+Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
+commits or rolls back.
+
+Waits for the other transactions that hold anything on that table — a reader under
+`Sch-S`, a writer under `IX`, a `TABLOCK` under `S` — because `Sch-M` is compatible
+with no mode of the seven (`tests/lock.rs`,
+`compatibility_matrix_matches_the_table`; `tests/schema_lock.rs`,
+`drop_waits_for_readers`, `reader_waits_for_ddl`).
+
+A transaction that already holds the `Sch-S` of a read it has just made converts to
+`Sch-M` without waiting for itself — the shape of an `ALTER TABLE` on a table the
+same transaction has read (`tests/schema_lock.rs`, `sch_s_to_sch_m_converts`).
+
+A `DROP TABLE` calls this **before** [`TransactionManager::register_on_commit`]; the
+module documentation says what that order buys.
+
+## Errors
+
+Those of [`TransactionManager::schema_stability_lock`].
+
+```rust
+fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::schema_stability_lock`
+
+*Function*
+
+Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
+commits or rolls back.
+
+Waits for a `Sch-M` another transaction holds on that table, and not for a data mode:
+a writer of a row of `table` holds an `IX`, which `Sch-S` is compatible with
+(`tests/schema_lock.rs`, `sch_s_does_not_block_a_writer`), and two readers hold their
+`Sch-S` together (`tests/schema_lock.rs`, `sch_s_readers_do_not_block_each_other`,
+three threads). The isolation level of `txn` is not read: a `NOLOCK` read takes this
+lock as a `SERIALIZABLE` one does (`tests/schema_lock.rs`,
+`nolock_still_takes_sch_s`), and the module documentation says why.
+
+Calling it twice on one table costs nothing: the second call is re-entrant in the
+lock manager (`tests/lock.rs`, `reentrant_lock_is_free`).
+
+## Errors
+
+The error of [`crate::lock::LockManager::lock`] when the wait ends without the lock:
+1222 for a timeout on an object, 1205 for a transaction chosen as a deadlock victim
+(`deadlock.rs`). With `session_timeout` at [`LockTimeout::Infinite`] the timeout is
+out of reach from here (`tests/schema_lock.rs`,
+`a_schema_wait_that_times_out_reports_1222_on_the_object`, which asks the lock
+manager itself for the bounded wait the session will pass).
+
+```rust
+fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::snapshot_horizon`
+
+*Function*
+
+The horizon to pass to [`Storage::vacuum`]: the smallest identifier still open, or the
+identifier the next [`TransactionManager::begin`] would hand out when the manager
+holds nothing open (`tests/txn_basic.rs`,
+`snapshot_horizon_follows_the_oldest_open_transaction`).
+
+## What this value does not cover
+
+`Storage::vacuum` asks for a horizon at or below the `xmin` of the snapshots still in
+use. The manager keeps no list of handed-out snapshots, so this value is read off the
+open transactions instead, and it can sit above the `xmin` of a snapshot a caller is
+still reading through — the transaction that took that snapshot need not have closed.
+Two shapes are asserted:
+
+- the horizon equals the `xmin` of the snapshot of a transaction still open, when
+  nothing older than the reader closed in between (`tests/txn_basic.rs`,
+  `horizon_matches_the_xmin_of_a_live_snapshot`);
+- it passes that `xmin` when the **oldest** transaction open at the time of the
+  snapshot closes after it was taken: the snapshot keeps listing that transaction in
+  `active`, the horizon stops counting it, and a `vacuum` at that horizon takes away
+  a version the snapshot was showing (`tests/txn_basic.rs`,
+  `snapshot_horizon_can_pass_the_xmin_of_a_snapshot_in_use`). Closing a transaction
+  older than the reader but not the oldest one leaves the horizon at that `xmin`
+  (unit test `horizon_holds_when_a_middle_transaction_closes`).
+
+A snapshot a caller keeps after its own transaction closed falls outside it too.
+Calling `Storage::vacuum` with this value therefore waits for a snapshot registry;
+the method is here so that its callers can name it.
+
+```rust
+fn snapshot_horizon(self: &Self) -> TxnId
+```
+
+
+
+### `manager::TransactionManager::statement_snapshot`
+
+*Function*
+
+The snapshot the next statement of `txn` reads through.
+
+Built from the state at the moment of the call:
+
+- `own` is `txn.id`, so the transaction sees its own writes before it commits
+  (`vauban_storage::Snapshot::is_settled`, `tests/txn_basic.rs`,
+  `own_writes_are_visible`);
+- `xmax` is the identifier the next [`TransactionManager::begin`] would hand out, so a
+  transaction that starts after the call is hidden;
+- `active` lists the open transactions other than `txn`, in increasing order, so their
+  uncommitted writes are hidden (`tests/txn_basic.rs`,
+  `other_in_progress_is_invisible`);
+- `xmin` is the smallest open identifier, `txn` included, or `xmax` when the manager
+  holds nothing open. Transactions below `xmin` are finished, the invariant
+  `vauban_storage::Snapshot` documents and what
+  [`TransactionManager::snapshot_horizon`] feeds to `Storage::vacuum`.
+
+The snapshot is rebuilt at each call, which is the `READ COMMITTED` behaviour served
+for the five isolation levels: a transaction committed between two calls is hidden
+from the first snapshot and shown by the second (`tests/txn_basic.rs`,
+`other_in_progress_is_invisible`). Pinning one snapshot per transaction, as `SNAPSHOT`
+needs, is not served yet; `REPEATABLE READ` holds its shared locks instead
+(`isolation.rs`).
+
+```rust
+fn statement_snapshot(self: &Self, txn: &TxnHandle) -> Snapshot
+```
+
+
+
+### `manager::TransactionManager::write_lock`
+
+*Function*
+
+Takes the exclusive lock `txn` needs to change one row, held until it commits or
+rolls back.
+
+An `IX` on the table, then an `X` on the row, at the four lock-based levels —
+`ReadUncommitted` included (`tests/isolation.rs`,
+`write_lock_takes_x_at_every_level`). A row this transaction was reading under
+`ReadCommitted` stops being given back by [`TransactionManager::end_row_read`]: the
+`X` this call took is stronger than the `S` the read had (`tests/isolation.rs`,
+`a_row_converted_to_x_keeps_its_lock`).
+
+`READPAST` is not read here: a write that cannot take its row waits or fails, it does
+not leave the row out (`tests/isolation.rs`, `readpast_does_not_apply_to_a_write`).
+
+## Errors
+
+The error of a refused lock, as [`TransactionManager::read_lock`] reports it.
+
+```rust
+fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent) -> SqlResult<()>
+```

@@ -1,0 +1,671 @@
+# vauban-session
+
+Crate `vauban-session`: connection life cycle. The TCP acceptance loop, one tokio
+task per connection, the login sequence, the per-session state and `SET` options, the
+batch and RPC dispatch, the `ResultSink` that turns engine results into TDS tokens, and
+the ATTENTION handling. This is the async/sync boundary of the engine: the engine
+crates are synchronous and run on the blocking pool.
+
+# File plan
+
+| File(s) | Contents |
+|---|---|
+| `server.rs`, `auth.rs` | acceptance loop, connection task, authentication contract |
+| `login.rs` | LOGIN7 handling and the login response |
+| `state.rs`, `set_options.rs` | per-session state and `SET` options |
+| `sink.rs` | `ResultSink` and its TDS implementation |
+| `batch.rs`, `fake_engine.rs` | batch and RPC dispatch, the `WAITFOR DELAY` fallback |
+| `cancel.rs` | ATTENTION handling |
+| `eval_context.rs` | `EvalContext` of the session for `sysfn` |
+| `txn_request.rs` | TRANSACTION_MANAGER requests |
+
+## Contents
+
+- [`auth`](#module-auth)
+- [`batch`](#module-batch)
+- [`batch::Session`](#methods-of-batchsession)
+- [`cancel`](#module-cancel)
+- [`login`](#module-login)
+- [`server`](#module-server)
+- [`server::Engine`](#methods-of-serverengine)
+- [`server::Server`](#methods-of-serverserver)
+- [`set_options`](#module-set_options)
+- [`set_options::SetOptions`](#methods-of-set_optionssetoptions)
+- [`sink`](#module-sink)
+- [`state`](#module-state)
+
+## Module `auth`
+
+### `auth::Authenticator`
+
+*Trait*
+
+Checks a SQL login (user name and password from the LOGIN7, [MS-TDS] 2.2.6.4) and
+returns the [`Principal`] the session runs as.
+
+Implementations are shared by every connection through `ServerConfig::authenticator`,
+hence `Send + Sync`. A refused login is a `SqlError` (18456); the caller turns it into
+the error token and closes the connection.
+
+The `state` of a refused login is the **server-side** detail (5: the login does not
+exist, 8: the password is wrong). The server logs it and sends the client the generic
+state (see `server.rs`): the detail does not reach the wire.
+
+**Methods:**
+
+- `authenticate`: Authenticates `user` with `password`.
+
+
+
+### `auth::NoAuth`
+
+*Struct*
+
+The `--no-auth` mode: a login is accepted as given, empty password included, with the
+`sysadmin` role. Meant for development.
+
+**Unit Struct**
+
+**Traits:** Copy
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> NoAuth`
+- **Clone**
+  - `fn clone(self: &Self) -> NoAuth`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Authenticator**
+  - `fn authenticate(self: &Self, user: &str, _password: &str) -> SqlResult<Principal>`
+
+
+
+### `auth::Principal`
+
+*Struct*
+
+The identity a session runs as, once the login is accepted.
+
+**Fields:**
+- `login: String` - Login name as accepted (`sa` for the built-in administrator).
+- `is_sysadmin: bool` - `true` when the login has the `sysadmin` role. `sa` and the `--no-auth` mode both
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Principal) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> Principal`
+
+
+
+### `auth::SaPasswordAuthenticator`
+
+*Struct*
+
+The default authenticator: the single login `sa` with the password
+given at start-up. The login name is compared without regard to case (SQL Server logins
+follow the server collation, case-insensitive by default), the password byte for byte.
+
+`Debug` is implemented by hand so that the password never reaches a log line.
+
+**Tuple Struct**: `(String)`
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> SaPasswordAuthenticator`
+- **Authenticator**
+  - `fn authenticate(self: &Self, user: &str, password: &str) -> SqlResult<Principal>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut std::fmt::Formatter) -> std::fmt::Result`
+
+
+## Module `batch`
+
+### `batch::Session`
+
+*Struct*
+
+The state and the execution of one connection after its login.
+
+**Methods:**
+
+- `fn new(engine: Arc<Engine>, state: SessionState) -> Self` - Wraps the state built at login with the shared engine.
+- `fn state(self: &Self) -> &SessionState` - The state of the session (SPID, database, `SET` options…).
+- `fn cancel_handle(self: &Self) -> CancelHandle` - A handle that cancels the running request (ATTENTION).
+- `fn run_batch(self: & mut Self, text: &str, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs a SQL batch ([MS-TDS] 2.2.6.7): one DONE per statement, in order, `more` set on
+- `fn run_rpc(self: & mut Self, rpc: &Rpc, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs an RPC ([MS-TDS] 2.2.6.6). Same contract as [`run_batch`](Self::run_batch).
+
+
+
+### `batch::SystemProcedureColumn`
+
+*Struct*
+
+One column returned by a registered system procedure.
+
+**Fields:**
+- `name: String` - Column name sent in COLMETADATA.
+- `ty: vauban_types::TypeInfo` - SQL type, nullability and collation sent in COLMETADATA.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SystemProcedureColumn) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SystemProcedureColumn`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `batch::SystemProcedureDispatcher`
+
+*Type Alias*: `fn(...)`
+
+Function registered by `vauban-compat` at process start-up.
+
+
+
+### `batch::SystemProcedureResult`
+
+*Struct*
+
+Result of a system procedure, independent of TDS and [`ResultSink`].
+
+**Fields:**
+- `columns: Vec<SystemProcedureColumn>` - Metadata of the procedure's single result set.
+- `rows: Vec<Vec<vauban_types::Value>>` - Rows of that result set.
+- `return_status: i32` - RETURNSTATUS value emitted after the rows.
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SystemProcedureResult) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SystemProcedureResult`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `batch::register_system_procedure_dispatcher`
+
+*Function*
+
+Registers the compatibility-layer dispatcher without introducing a `session → compat`
+dependency cycle. Repeated registration is harmless, like the function registry.
+
+```rust
+fn register_system_procedure_dispatcher(dispatcher: SystemProcedureDispatcher)
+```
+
+
+## Methods of `batch::Session`
+
+### `batch::Session::run_batch`
+
+*Function*
+
+Runs a SQL batch ([MS-TDS] 2.2.6.7): one DONE per statement, in order, `more` set on
+every DONE but the last.
+
+Contract: every error destined to the client goes through `sink.error(..)` and the
+method returns `Ok(())`. An `Err(e)` is an **internal** error (channel closed,
+cancelled request) and means the response is incomplete; the connection task
+(`server.rs`) is what turns it into a DONE `ATTN` or drops the connection.
+
+```rust
+fn run_batch(self: & mut Self, text: &str, sink: & mut dyn ResultSink) -> SqlResult<()>
+```
+
+
+## Module `cancel`
+
+### `cancel::CancelHandle`
+
+*Struct*
+
+A shared flag that asks the running request to stop. Cloning gives another handle on
+the same flag.
+
+**Methods:**
+
+- `fn new() -> Self` - A handle whose request is not cancelled.
+- `fn cancel(self: &Self)` - Asks the running request to stop at its next check.
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> CancelHandle`
+- **Clone**
+  - `fn clone(self: &Self) -> CancelHandle`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Module `login`
+
+### `login::EDITION`
+
+*Constant*: `&str`
+
+`SERVERPROPERTY('Edition')` and the last line of [`VERSION_BANNER`].
+
+
+
+### `login::PRODUCT_VERSION`
+
+*Constant*: `&str`
+
+Product version announced in LOGINACK, `@@VERSION` and `SERVERPROPERTY('ProductVersion')`:
+the product version drivers expect.
+
+Defined here (and not in `compat`, which depends on `session` and re-exports it), so
+that the crate has a single definition of it.
+
+
+
+### `login::PROGRAM_NAME`
+
+*Constant*: `&str`
+
+`ProgName` of LOGINACK ([MS-TDS] 2.2.7.14). Default product name.
+
+
+
+### `login::VERSION_BANNER`
+
+*Constant*: `&str`
+
+Default text of `SELECT @@VERSION`. Four lines, the first ending with a space, the
+last three starting with a tab. Product name, copyright and edition are VaubanDB:
+an alternative, not a Microsoft product.
+[`PRODUCT_VERSION`] stays the numeric surface the drivers read.
+
+
+
+### `login::banner_with_edition`
+
+*Function*
+
+Rewrites the last line of [`VERSION_BANNER`] so that `@@VERSION` and
+`SERVERPROPERTY('Edition')` stay in agreement when only the edition is overridden.
+
+```rust
+fn banner_with_edition(edition: &str) -> String
+```
+
+
+## Module `server`
+
+### `server::Engine`
+
+*Struct*
+
+What the sessions share: the storage engine, the transaction manager and the
+catalogue.
+
+`session` does not construct a storage: `cli` chooses `MemoryStorage` and
+hands it over. The three fields are shared behind `Arc`s because a session keeps the
+engine alive while it runs a statement (the binder takes a snapshot through them).
+
+[`Engine::new`] builds the [`TransactionManager`] over the storage and runs
+[`Catalog::bootstrap`], so that a fresh instance holds its system databases before the
+first login.
+
+**Fields:**
+- `storage: std::sync::Arc<dyn Storage>` - The storage engine behind every table.
+- `txn: std::sync::Arc<vauban_txn::TransactionManager>` - The transaction manager a session begins its transactions with.
+- `catalog: std::sync::Arc<vauban_catalog::Catalog>` - The metadata of the instance, bootstrapped by [`Engine::new`].
+
+**Methods:**
+
+- `fn new(storage: Arc<dyn Storage>) -> Self` - Builds the engine over the storage the caller chose: a [`TransactionManager`] on
+
+
+
+### `server::REQUEST_THREAD_STACK_SIZE`
+
+*Constant*: `usize`
+
+Stack of each thread of the tokio runtime that serves a request.
+
+`session` runs a batch on the blocking pool (`spawn_blocking`, [`run_request`]), where
+the parse, the binding and the execution recurse over one tree on one thread. A stack
+overflow in Rust aborts the **process**, so the depth guards of `parser`
+(`MAX_NESTING_DEPTH`) and of `binder` (`MAX_BIND_DEPTH`) are set against the stack this
+constant fixes: narrowing it without lowering those two guards moves the abort back
+within reach.
+
+`cli` hands this number to `Builder::thread_stack_size`; tokio applies it to its
+workers and to its blocking pool alike.
+
+The cost is address space first, resident memory second: a thread reserves its stack and
+touches the pages it uses. The blocking pool of tokio is capped at 512 threads, so the
+reservation it can reach is 512 x 16 MiB = 8 GiB of virtual size; 100 simultaneous
+connections reserve 100 x 16 MiB = 1.6 GiB while their requests run.
+
+
+
+### `server::Server`
+
+*Struct*
+
+The TCP front of the engine: accepts connections and runs one task per connection.
+
+**Methods:**
+
+- `fn new(engine: Arc<Engine>, cfg: ServerConfig) -> Self` - Builds a server; nothing is bound until [`Server::serve`].
+- `fn serve(self: Self, listener: TcpListener, shutdown: CancellationToken) -> Result<(), InternalError>` - Accepts connections on `listener` until `shutdown` is cancelled, then stops
+
+
+
+### `server::ServerConfig`
+
+*Struct*
+
+Per-server settings, shared by every connection.
+
+**Fields:**
+- `encrypt: vauban_tds::EncryptPolicy` - Encryption policy applied at PRELOGIN. `Copy`: passed by
+- `tls: Option<std::sync::Arc<rustls::ServerConfig>>` - TLS configuration; required as soon as `encrypt` may lead to encryption.
+- `authenticator: std::sync::Arc<dyn Authenticator>` - Checks SQL logins.
+- `server_name: String` - Server name announced at login (`@@SERVERNAME`).
+- `default_packet_size: u16` - Packet size granted when the client requests no size.
+- `program_name: Option<String>` - LOGINACK `ProgName`. `None` uses [`crate::PROGRAM_NAME`].
+- `version_banner: Option<String>` - `@@VERSION` text. `None` uses [`crate::VERSION_BANNER`].
+- `edition: Option<String>` - `SERVERPROPERTY('Edition')`. `None` uses [`crate::EDITION`].
+
+
+## Methods of `server::Engine`
+
+### `server::Engine::new`
+
+*Function*
+
+Builds the engine over the storage the caller chose: a [`TransactionManager`] on
+that storage, then [`Catalog::bootstrap`], which creates the system databases when
+they are not there yet and finds them when they are.
+
+The signature stays infallible so that `cli` keeps writing `Engine::new(storage)`.
+Two engines may be built over one storage: the second bootstrap
+creates nothing (unit test
+`engine_new_is_idempotent_enough_for_two_engines_on_same_storage`).
+
+## Panics
+
+When the bootstrap fails — a storage error, or a transaction the manager refuses to
+commit. An instance without a catalogue serves nothing, so this is a failure of
+start-up, where a panic is allowed; the message carries the
+[`InternalError`] the catalogue returned (unit test
+`engine_new_panics_with_the_bootstrap_error_when_the_storage_refuses`).
+
+```rust
+fn new(storage: Arc<dyn Storage>) -> Self
+```
+
+
+## Methods of `server::Server`
+
+### `server::Server::serve`
+
+*Function*
+
+Accepts connections on `listener` until `shutdown` is cancelled, then stops
+accepting, cancels every connection (child token), waits at most five seconds for
+them to finish and returns `Ok(())`.
+
+A failed `accept` is logged and retried after a short pause; a client error never
+ends the loop.
+
+```rust
+fn serve(self: Self, listener: TcpListener, shutdown: CancellationToken) -> Result<(), InternalError>
+```
+
+
+## Module `set_options`
+
+### `set_options::DateFormat`
+
+*Enum*
+
+Order of the day, month and year parts when a string is converted to a date.
+
+**Variants:**
+- `Mdy` - `mdy`, the default of `us_english`.
+- `Dmy` - `dmy`.
+- `Ymd` - `ymd`.
+- `Ydm` - `ydm`.
+- `Myd` - `myd`.
+- `Dym` - `dym`.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> DateFormat`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> DateFormat`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DateFormat) -> bool`
+
+
+
+### `set_options::IsolationLevel`
+
+*Enum*
+
+Isolation level of the session (`SET TRANSACTION ISOLATION LEVEL`).
+
+A copy of `vauban_txn::IsolationLevel`, kept for `SessionState::isolation`. The
+default is `READ COMMITTED`, implemented as a read of the last commit (RCSI).
+
+No effect: stored in `SessionState::isolation` and read by nobody; the transactions
+`batch.rs` opens use `READ COMMITTED`.
+
+**Variants:**
+- `ReadUncommitted` - `READ UNCOMMITTED`, treated as `READ COMMITTED`.
+- `ReadCommitted` - `READ COMMITTED`, the default.
+- `RepeatableRead` - `REPEATABLE READ`.
+- `Snapshot` - `SNAPSHOT`.
+- `Serializable` - `SERIALIZABLE`.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> IsolationLevel`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IsolationLevel) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> IsolationLevel`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `set_options::SetOptions`
+
+*Struct*
+
+Options of a session settable with `SET`.
+
+The defaults are those of a client connection: the ones the ODBC and OLE DB drivers set
+when they connect, which the TDS login sequence mirrors.
+
+## What each option does
+
+Every field carries one of three mentions, and `tests/set_options_effects.rs`
+(`every_option_is_documented`) fails when one has none:
+
+- **Honoured**: the option changes what a client observes, and a test proves it;
+- **No effect**: nothing the engine runs can reveal it (no lock, no cursor), so
+  honouring it would be pretending;
+- **Deliberate difference from SQL Server**: a client can tell the difference and the
+  engine does not follow SQL Server.
+
+Where an option is *read* decides whether a `SET` reaches the statements that follow it
+in the **same batch**. Options read at execution (`to_binder`, `EvalContext`) do: `SET
+NOCOUNT ON; SELECT 1;` clears `DONE_COUNT` on that very `SELECT` here as on SQL Server.
+`QUOTED_IDENTIFIER` is read during parsing too: batch preparation simulates each `SET`
+before reparsing the following statement (`parse_options`).
+
+**Fields:**
+- `ansi_nulls: bool` - `SET ANSI_NULLS`: comparisons with NULL follow ISO.
+- `ansi_padding: bool` - `SET ANSI_PADDING`: trailing blanks and zeros are kept.
+- `ansi_warnings: bool` - `SET ANSI_WARNINGS`: ISO warnings on NULL aggregation, overflow, division by zero.
+- `ansi_null_dflt_on: bool` - `SET ANSI_NULL_DFLT_ON`: columns without `NULL`/`NOT NULL` are nullable.
+- `arithabort: bool` - `SET ARITHABORT`: overflow and division by zero end the query.
+- `arithignore: bool` - `SET ARITHIGNORE`: overflow and division by zero return no message.
+- `concat_null_yields_null: bool` - `SET CONCAT_NULL_YIELDS_NULL`: `NULL + 'a'` is NULL.
+- `quoted_identifier: bool` - `SET QUOTED_IDENTIFIER`: `"..."` delimits identifiers.
+- `nocount: bool` - `SET NOCOUNT`: no "N rows affected" message, DONE without row count.
+- `xact_abort: bool` - `SET XACT_ABORT`: a run-time error rolls back the transaction.
+- `implicit_transactions: bool` - `SET IMPLICIT_TRANSACTIONS`: a transaction opens implicitly before some statements.
+- `cursor_close_on_commit: bool` - `SET CURSOR_CLOSE_ON_COMMIT`: open cursors close at commit.
+- `numeric_roundabort: bool` - `SET NUMERIC_ROUNDABORT`: loss of precision is an error.
+- `textsize: i32` - `SET TEXTSIZE`: bytes returned for `text`, `ntext`, `varchar(max)`... columns.
+- `lock_timeout: i32` - `SET LOCK_TIMEOUT`: milliseconds to wait for a lock, `-1` waits forever.
+- `dateformat: DateFormat` - `SET DATEFORMAT`: order of the date parts when parsing strings.
+- `datefirst: u8` - `SET DATEFIRST`: first day of the week, 1 = Monday ... 7 = Sunday.
+- `language: String` - `SET LANGUAGE`: language of the messages and of the date parsing.
+- `deadlock_priority: i8` - `SET DEADLOCK_PRIORITY`: `-10..=10`, `LOW` = -5, `NORMAL` = 0, `HIGH` = 5.
+
+**Methods:**
+
+- `fn parse_options(self: &Self) -> ParseOptions` - The options the **parser** depends on.
+- `fn to_binder(self: &Self) -> BinderOptions` - The options **typing and evaluation** depend on.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SetOptions) -> bool`
+- **Default**
+  - `fn default() -> Self`
+- **Clone**
+  - `fn clone(self: &Self) -> SetOptions`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Methods of `set_options::SetOptions`
+
+### `set_options::SetOptions::parse_options`
+
+*Function*
+
+The options the **parser** depends on.
+
+`QUOTED_IDENTIFIER` alone: it decides whether `"a"` is a delimited identifier or a
+character string literal, which is a lexing question and nothing else.
+
+During batch preparation, `session` advances a cloned option state after every `SET`
+and reparses the following statement with this value. The live option is changed only
+later, if execution reaches that `SET`.
+
+```rust
+fn parse_options(self: &Self) -> ParseOptions
+```
+
+
+
+### `set_options::SetOptions::to_binder`
+
+*Function*
+
+The options **typing and evaluation** depend on.
+
+The five booleans of `binder::SessionOptions` are the only contract shared with
+`binder` and `executor`, which know nothing of this crate. The values are always
+those of the live connection: `binder::SessionOptions::default()` is a value for
+the tests of that crate (it has `arithabort: true`), not a fallback for a session,
+whose default is `arithabort: false`.
+
+```rust
+fn to_binder(self: &Self) -> BinderOptions
+```
+
+
+## Module `sink`
+
+### `sink::ResultSink`
+
+*Trait*
+
+Where the results of a statement go: implemented for TDS here, and by the recording
+sinks of the tests.
+
+Rule of the DONE: `done(rowcount, more)` does not carry the error flag. A call to
+`error()` since the last `done()` makes the TDS implementation emit
+`DoneStatus::ERROR`; `cur_cmd` is 0xC1 (SELECT) when `columns()` was emitted since the
+last `done()`, 0 otherwise.
+
+**Methods:**
+
+- `columns`: A result set starts: the metadata of its columns ([MS-TDS] 2.2.7 COLMETADATA).
+- `row`: One row of the current result set, one value per column ([MS-TDS] 2.2.7 ROW).
+- `done`: A statement ends: `rowcount` when the count is meaningful, `more` when another
+- `info`: An informational message ([MS-TDS] 2.2.7 INFO).
+- `error`: An error destined to the client ([MS-TDS] 2.2.7 ERROR).
+- `env_change`: A change of the session environment ([MS-TDS] 2.2.7 ENVCHANGE).
+- `return_value`: The value of an OUTPUT parameter of an RPC ([MS-TDS] 2.2.7 RETURNVALUE).
+- `return_status`: The return status of a stored procedure ([MS-TDS] 2.2.7 RETURNSTATUS).
+
+
+## Module `state`
+
+### `state::SessionState`
+
+*Struct*
+
+Per-connection state, built by `server.rs` once the login is accepted:
+`SessionState::new(spid)` then the fields of the LOGIN7.
+
+Not held here yet: the current storage transaction and the batch variables.
+
+**Fields:**
+- `spid: i16` - `@@SPID`, also written in every packet header ([MS-TDS] 2.2.3.1.4).
+- `database: String` - Current database.
+- `login: String` - Login name as accepted by the `Authenticator`.
+- `app_name: String` - `AppName` of the LOGIN7 ([MS-TDS] 2.2.6.4).
+- `hostname: String` - `HostName` of the LOGIN7 ([MS-TDS] 2.2.6.4).
+- `packet_size: u16` - Packet size negotiated at login, in force after the login response.
+- `options: crate::set_options::SetOptions` - `SET` options of the session, at their client-connection defaults until a `SET`
+- `isolation: crate::set_options::IsolationLevel` - `SET TRANSACTION ISOLATION LEVEL`, `READ COMMITTED` by default.
+- `rowcount: i64` - `@@ROWCOUNT`: rows produced or affected by the **previous** statement of the
+- `last_error: u32` - `@@ERROR`: number of the error the last statement raised, `0` when it succeeded.
+- `trancount: i32` - `@@TRANCOUNT`: number of transactions accepted through TRANSACTION_MANAGER. It
+- `transaction_descriptor: u64` - Opaque descriptor handed to the client for its current transaction, or `0` when
+- `version_banner: String` - `@@VERSION` for this instance.
+- `edition: String` - `SERVERPROPERTY('Edition')` for this instance.
+- `server_name: String` - Name this instance answers to `@@SERVERNAME` and `SERVERPROPERTY('ServerName')`,
+
+**Methods:**
+
+- `fn new(spid: i16) -> Self` - A fresh state for `spid`: database `master`, default `SET` options and isolation
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> SessionState`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionState) -> bool`

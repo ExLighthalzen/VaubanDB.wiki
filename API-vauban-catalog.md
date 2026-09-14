@@ -1,0 +1,826 @@
+# vauban-catalog
+
+Crate `vauban-catalog`: the metadata of the instance — databases, schemas, tables,
+columns, indexes, constraints — and the `sys.*` / `INFORMATION_SCHEMA` views built on
+them.
+
+# Metadata, definitions, identifiers
+
+- A `*Meta` ([`TableMeta`], [`ColumnMeta`], [`IndexMeta`], [`ConstraintMeta`],
+  [`ObjectMeta`], [`DatabaseMeta`]) describes an object the catalogue **holds**.
+- A `*Def` ([`TableDef`], [`IndexDef`]) describes an object a caller **asks for**. The
+  translation from the AST of `parser` is done by this crate, not by its callers.
+- An [`ObjectId`] is what a client reads in `sys.objects.object_id`; a
+  [`TableId`](vauban_storage::TableId) is what `storage` handed out when the table was
+  created. [`TableMeta`] carries both.
+
+# File map
+
+| File | Content |
+|---|---|
+| `ids.rs` | [`ObjectId`], [`ColumnId`] |
+| `meta.rs` | [`QualifiedName`], [`IdentitySpec`], the `*Meta` types, [`ObjectKind`], [`AlterTable`] |
+| `def.rs` | [`TableDef`], [`IndexDef`], [`ColumnDef`], [`ConstraintDef`], [`SortedColumn`], the internal table description |
+| `catalog.rs` | [`Catalog`]: its fields and the dispatch of each method |
+| `snapshot.rs` | [`CatalogSnapshot`]: type and name resolution |
+| `bootstrap.rs` | system databases, schemas, internal tables |
+| `database.rs` | `create_database` / `drop_database` |
+| `table.rs` | `create_table` / `alter_table` / `drop_table` |
+| `index.rs` | indexes, `PRIMARY KEY` and `UNIQUE` constraints |
+| `constraints.rs` | `FOREIGN KEY`, `CHECK` and `DEFAULT` constraints |
+| `identity.rs` | `next_identity` and its autonomous transaction |
+| `sys_rows.rs` | the rows the internal tables carry about a user table, written at each DDL |
+| `views/` | one file per group of system views, listed in `views/mod.rs` |
+
+The internal tables are named `vauban_sys_*` and are not published to clients; what a
+client reads is a view over them.
+
+## Contents
+
+- [`catalog`](#module-catalog)
+- [`catalog::Catalog`](#methods-of-catalogcatalog)
+- [`constraints`](#module-constraints)
+- [`def`](#module-def)
+- [`ids`](#module-ids)
+- [`meta`](#module-meta)
+- [`snapshot`](#module-snapshot)
+- [`snapshot::CatalogSnapshot`](#methods-of-snapshotcatalogsnapshot)
+
+## Module `catalog`
+
+### `catalog::Catalog`
+
+*Struct*
+
+The metadata of the instance: databases, schemas, tables, columns, indexes, constraints,
+and the `sys.*` / `INFORMATION_SCHEMA` views built on them.
+
+Built by [`Catalog::bootstrap`], shared behind an `Arc` by the sessions. Its state lives
+in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be part of.
+
+**Methods:**
+
+- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
+- `fn bootstrap(storage: Arc<dyn Storage>, txn: Arc<TransactionManager>) -> Result<Self, InternalError>` - Opens the catalogue of `storage`, creating the system databases, their schemas and
+- `fn snapshot(self: &Self, txn: &TxnHandle) -> CatalogSnapshot` - The catalogue as `txn` sees it: the rows its snapshot makes visible.
+- `fn create_database(self: &Self, txn: &TxnHandle, name: &str, collation: Option<Collation>) -> SqlResult<DbId>` - Creates a database named `name`, with `collation` or the collation of the instance.
+- `fn drop_database(self: &Self, txn: &TxnHandle, name: &str) -> SqlResult<()>` - Drops the database named `name`.
+- `fn create_table(self: &Self, txn: &TxnHandle, def: &TableDef) -> SqlResult<TableMeta>` - Creates the table described by `def` and returns what was stored.
+- `fn alter_table(self: &Self, txn: &TxnHandle, table_id: ObjectId, change: &AlterTable) -> SqlResult<TableMeta>` - Applies `change` to `table` and returns the table as it now stands.
+- `fn drop_table(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<()>` - Drops the table of identifier `table`.
+- `fn create_index(self: &Self, txn: &TxnHandle, def: &IndexDef) -> SqlResult<IndexMeta>` - Creates the index described by `def` and returns what was stored.
+- `fn drop_index(self: &Self, txn: &TxnHandle, index_id: IndexId) -> SqlResult<()>` - Drops the index of identifier `index`.
+- `fn next_identity(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<Decimal>` - Hands out the next `IDENTITY` value of `table`.
+- `fn referencing_foreign_keys(self: &Self, table: ObjectId) -> SqlResult<Vec<ReferencingForeignKey>>` - The foreign keys that point at `table`, by increasing child [`ObjectId`].
+- `fn constraints_of(self: &Self, table: ObjectId) -> SqlResult<Vec<ObjectMeta>>` - The constraint objects of `table` — its `FOREIGN KEY`, `CHECK` and `DEFAULT` — by
+- `fn resolve_constraint(self: &Self, database: DbId, schema: &str, name: &str) -> SqlResult<Option<ObjectMeta>>` - The constraint of the database `database` written `schema.name`, `None` when the name
+
+
+## Methods of `catalog::Catalog`
+
+### `catalog::Catalog::bootstrap`
+
+*Function*
+
+Opens the catalogue of `storage`, creating the system databases, their schemas and
+the internal tables when they are not there yet.
+
+Idempotent: a second call on the same storage finds what the first one created and
+creates nothing (integration test `bootstrap_is_idempotent`, `tests/bootstrap.rs`).
+What a first start writes is laid out in `bootstrap.rs`.
+
+## Errors
+
+[`InternalError`] when a call to `storage` or to the transaction manager fails; the
+message starts with `bootstrap:` and keeps the text of the underlying error.
+
+```rust
+fn bootstrap(storage: Arc<dyn Storage>, txn: Arc<TransactionManager>) -> Result<Self, InternalError>
+```
+
+
+
+### `catalog::Catalog::create_index`
+
+*Function*
+
+Creates the index described by `def` and returns what was stored.
+
+## Errors
+
+The errors of `index.rs`: 1913 for a name already taken on the table, among others;
+the stub `not_implemented` for a `CLUSTERED` index.
+
+```rust
+fn create_index(self: &Self, txn: &TxnHandle, def: &IndexDef) -> SqlResult<IndexMeta>
+```
+
+
+
+### `catalog::Catalog::create_table`
+
+*Function*
+
+Creates the table described by `def` and returns what was stored.
+
+## Errors
+
+The errors of `table.rs`, `index.rs` and `constraints.rs`: 2714 for a name already
+taken, among others.
+
+```rust
+fn create_table(self: &Self, txn: &TxnHandle, def: &TableDef) -> SqlResult<TableMeta>
+```
+
+
+
+### `catalog::Catalog::referencing_foreign_keys`
+
+*Function*
+
+The foreign keys that point at `table`, by increasing child [`ObjectId`].
+
+A table no foreign key points at answers an empty vector, and a foreign key of the
+table pointing at itself is in the answer — `drop_table` is what leaves that one out,
+SQL Server accepting the `DROP` of a self-referencing table (module documentation;
+`tests/constraints.rs`, `referencing_foreign_keys_lists_the_child`).
+
+On [`Catalog`] and not on [`CatalogSnapshot`](crate::CatalogSnapshot): the fields of
+that type are private to `snapshot.rs`, so a block written here cannot read the
+tables it holds.
+
+## Errors
+
+The error of the `storage` calls [`table::refresh`] makes.
+
+```rust
+fn referencing_foreign_keys(self: &Self, table: ObjectId) -> SqlResult<Vec<ReferencingForeignKey>>
+```
+
+
+
+### `catalog::Catalog::snapshot`
+
+*Function*
+
+The catalogue as `txn` sees it: the rows its snapshot makes visible.
+
+```rust
+fn snapshot(self: &Self, txn: &TxnHandle) -> CatalogSnapshot
+```
+
+
+## Module `constraints`
+
+### `constraints::ReferencingForeignKey`
+
+*Struct*
+
+One foreign key that points at a table: what
+[`Catalog::referencing_foreign_keys`] answers.
+
+The executor reads it for a `DELETE`, to find the rows a child table holds for the row
+being deleted; `drop_table` reads it to refuse 3726 (`tests/constraints.rs`,
+`referencing_foreign_keys_lists_the_child`, `drop_table_referenced_is_3726`).
+
+**Fields:**
+- `table: crate::ids::ObjectId` - Table that carries the foreign key — the child.
+- `constraint: crate::ids::ObjectId` - The constraint object, whose name is read through
+- `columns: Vec<crate::ids::ColumnId>` - Columns of the child, in the order they were declared.
+- `referenced_columns: Vec<crate::ids::ColumnId>` - Columns of the referenced table, in the same order.
+- `on_delete: vauban_parser::RefAction` - `ON DELETE` action as declared. Stored and not applied (module documentation).
+- `on_update: vauban_parser::RefAction` - `ON UPDATE` action as declared, under the same rule.
+
+
+## Module `def`
+
+### `def::ColumnDef`
+
+*Struct*
+
+A column of a [`TableDef`]. The catalogue answers with a
+[`ColumnMeta`](crate::ColumnMeta), which adds the identifier and the position.
+
+Distinct from [`vauban_parser::ColumnDef`], which holds the text of the declaration: this
+one holds a resolved [`TypeInfo`].
+
+**Fields:**
+- `name: String` - Name of the column.
+- `ty: vauban_types::TypeInfo` - Type, nullability and collation of the column.
+- `default: Option<vauban_parser::Expr>` - Expression of its `DEFAULT`, `None` when the column has no default clause.
+- `identity: Option<crate::meta::IdentitySpec>` - `IDENTITY` property, `None` for a column declared without the clause. A bare
+- `computed: Option<vauban_parser::Expr>` - Expression of a computed column, `None` for a stored column.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnDef`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnDef) -> bool`
+
+
+
+### `def::ConstraintDef`
+
+*Enum*
+
+A constraint of a [`TableDef`].
+
+`name` is `None` when the statement did not name the constraint: SQL Server then
+generates one, and the code that creates the constraint decides the generated text.
+
+**Variants:**
+- `PrimaryKey{ name: Option<String>, columns: Vec<SortedColumn>, clustered: bool }` - `PRIMARY KEY`.
+- `Unique{ name: Option<String>, columns: Vec<SortedColumn>, clustered: bool }` - `UNIQUE`.
+- `ForeignKey{ name: Option<String>, columns: Vec<String>, referenced: crate::meta::QualifiedName, referenced_columns: Vec<String>, on_delete: vauban_parser::RefAction, on_update: vauban_parser::RefAction }` - `FOREIGN KEY`.
+- `Check{ name: Option<String>, expr: vauban_parser::Expr }` - `CHECK`.
+- `Default{ name: Option<String>, column: String, expr: vauban_parser::Expr }` - `DEFAULT`.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintDef) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ConstraintDef`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `def::IndexDef`
+
+*Struct*
+
+The index [`Catalog::create_index`](crate::Catalog::create_index) is asked to create.
+
+**Fields:**
+- `table: crate::ids::ObjectId` - Table the index is built on.
+- `name: String` - Name of the index.
+- `columns: Vec<SortedColumn>` - Key columns, in key order.
+- `unique: bool` - `true` for `UNIQUE`.
+- `clustered: bool` - `true` for `CLUSTERED`.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> IndexDef`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexDef) -> bool`
+
+
+
+### `def::SortedColumn`
+
+*Struct*
+
+A key column named by its name, as a `CREATE` statement writes it.
+
+The catalogue turns it into a [`KeyColumn`] — a position in the row — once it knows the
+columns of the table.
+
+**Fields:**
+- `column: String` - Name of the column.
+- `descending: bool` - `true` for `DESC`.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SortedColumn) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SortedColumn`
+
+
+
+### `def::TableDef`
+
+*Struct*
+
+The table [`Catalog::create_table`](crate::Catalog::create_table) is asked to create.
+
+**Fields:**
+- `name: crate::meta::QualifiedName` - Three-part name of the table.
+- `columns: Vec<ColumnDef>` - Columns, in the order they were declared.
+- `constraints: Vec<ConstraintDef>` - Constraints declared on the table, column constraints included.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> TableDef`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableDef) -> bool`
+
+
+## Module `ids`
+
+### `ids::ColumnId`
+
+*Struct*
+
+Identifier of a column within its table, as published by `sys.columns.column_id`.
+
+An `int` in SQL Server, so an `i32`. It is not the position of the column in a
+[`Row`](vauban_storage::Row): a dropped column leaves a hole in the identifiers, not in
+the row, which is why [`ColumnMeta`](crate::ColumnMeta) carries `ordinal` as well.
+
+**Tuple Struct**: `(i32)`
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnId) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnId`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ColumnId(7)` gives `7`).
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &ColumnId) -> $crate::option::Option<$crate::cmp::Ordering>`
+
+
+
+### `ids::ObjectId`
+
+*Struct*
+
+Identifier of a catalogue object — table, view, constraint, index as an object — unique
+within its database, as published by `sys.objects.object_id`.
+
+An `int` in SQL Server, so an `i32` here and not a
+[`TableId`](vauban_storage::TableId): the two count different things and a table has one
+of each. Negative values are what SQL Server uses for its own internal objects; nothing
+in this crate assigns one yet.
+
+**Tuple Struct**: `(i32)`
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
+- **Clone**
+  - `fn clone(self: &Self) -> ObjectId`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ObjectId(7)` gives `7`),
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &ObjectId) -> $crate::option::Option<$crate::cmp::Ordering>`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ObjectId) -> bool`
+
+
+## Module `meta`
+
+### `meta::AlterTable`
+
+*Enum*
+
+What an `ALTER TABLE` asks for.
+
+`alter_table` is a stub, so the enum has the single variant the stub needs. The
+implementation of the statement will replace it with the actions of
+`vauban_parser::AlterTableAction` it supports.
+
+**Variants:**
+- `Unsupported` - A change the catalogue does not perform yet.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &AlterTable) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> AlterTable`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `meta::ColumnMeta`
+
+*Struct*
+
+A column of a [`TableMeta`].
+
+**Fields:**
+- `id: crate::ids::ColumnId` - Identifier of the column within its table (`sys.columns.column_id`).
+- `name: String` - Name of the column.
+- `ty: vauban_types::TypeInfo` - Type, nullability and collation of the column.
+- `ordinal: u16` - Position of the column in the [`Row`](vauban_storage::Row) of `storage`, from `0`.
+- `default: Option<vauban_parser::Expr>` - Expression of the `DEFAULT` constraint of the column, `None` when it has no default.
+- `identity: Option<IdentitySpec>` - `IDENTITY` property of the column, `None` for a column declared without the clause.
+- `computed: Option<vauban_parser::Expr>` - Expression of a computed column, `None` for a stored column.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnMeta`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
+
+
+
+### `meta::ConstraintMeta`
+
+*Enum*
+
+A constraint declared on a table.
+
+The variants carry what the constraint *does*; its **name** is in the [`ObjectMeta`] of
+kind [`ObjectKind::Constraint`] that the catalogue stores beside it, one lookup table
+answering `OBJECT_NAME` for a table as for a constraint. The `FOREIGN KEY`, `CHECK` and
+`DEFAULT` variants carry the identifier of that object, so that a reader of a
+[`ConstraintMeta::ForeignKey`] reaches the object without a search
+(`tests/constraints.rs`, `named_constraints_become_objects`); a `PRIMARY KEY` and a
+`UNIQUE` are named by their index.
+
+**Variants:**
+- `PrimaryKey(vauban_storage::IndexId)` - `PRIMARY KEY`, backed by the index of this identifier.
+- `Unique(vauban_storage::IndexId)` - `UNIQUE`, backed by the index of this identifier.
+- `ForeignKey{ constraint: crate::ids::ObjectId, system_named: bool, columns: Vec<crate::ids::ColumnId>, referenced_table: crate::ids::ObjectId, referenced_columns: Vec<crate::ids::ColumnId>, referenced_index: vauban_storage::IndexId, on_delete: vauban_parser::RefAction, on_update: vauban_parser::RefAction }` - `FOREIGN KEY`.
+- `Check{ constraint: crate::ids::ObjectId, system_named: bool, expr: vauban_parser::Expr, definition: String }` - `CHECK`.
+- `Default{ constraint: crate::ids::ObjectId, system_named: bool, column: crate::ids::ColumnId, expr: vauban_parser::Expr }` - `DEFAULT`.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ConstraintMeta`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `meta::DatabaseMeta`
+
+*Struct*
+
+A database, as `sys.databases` publishes it.
+
+**Fields:**
+- `id: vauban_storage::DbId` - Identifier handed out by
+- `name: String` - Name of the database, with the case it was created with.
+- `collation: vauban_types::Collation` - Collation of the database, which the objects it holds inherit.
+- `read_committed_snapshot: bool` - `READ_COMMITTED_SNAPSHOT`, published as `sys.databases.is_read_committed_snapshot_on`:
+- `snapshot_isolation: SnapshotIsolationState` - `ALLOW_SNAPSHOT_ISOLATION`, published as `sys.databases.snapshot_isolation_state` and
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> DatabaseMeta`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DatabaseMeta) -> bool`
+
+
+
+### `meta::DatabaseOption`
+
+*Enum*
+
+A database option [`Catalog::set_database_option`](crate::Catalog::set_database_option)
+switches. The other options of `ALTER DATABASE … SET` are not stored.
+
+**Variants:**
+- `ReadCommittedSnapshot` - `READ_COMMITTED_SNAPSHOT`, stored in [`DatabaseMeta::read_committed_snapshot`].
+- `AllowSnapshotIsolation` - `ALLOW_SNAPSHOT_ISOLATION`, stored in [`DatabaseMeta::snapshot_isolation`] as
+
+
+
+### `meta::IdentitySpec`
+
+*Struct*
+
+The `IDENTITY(seed, increment)` property of a column.
+
+A bare `IDENTITY` means `IDENTITY(1, 1)`, which is what [`IdentitySpec::default`]
+builds. Both parts are `i64`, which holds the integer types (`tinyint`, `smallint`,
+`int`, `bigint`), `bigint` being the widest of those four; an `IDENTITY` on a
+`decimal(38, 0)` column, whose seed can exceed `i64`, is not served. The value handed to
+a row is a [`Decimal`](vauban_types::Decimal).
+
+**Fields:**
+- `seed: i64` - First value handed out.
+- `increment: i64` - Added to the last value handed out to get the next one.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> Self` - `IDENTITY(1, 1)`, the property of a bare `IDENTITY`.
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IdentitySpec) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> IdentitySpec`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+
+
+
+### `meta::IndexMeta`
+
+*Struct*
+
+An index, as `sys.indexes` publishes it.
+
+**Fields:**
+- `id: vauban_storage::IndexId` - Identifier handed out by
+- `name: String` - Name of the index.
+- `unique: bool` - `true` when two live rows may not share a key.
+- `clustered: bool` - `true` when the index carries the clustered key of its table.
+- `primary_key: bool` - `true` when the index backs a `PRIMARY KEY` constraint.
+- `columns: Vec<vauban_storage::KeyColumn>` - Key columns, in key order, numbered as `storage` numbers them (position in the row).
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> IndexMeta`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
+
+
+
+### `meta::ObjectKind`
+
+*Enum*
+
+What kind of object an [`ObjectMeta`] describes.
+
+The four variants are the ones the catalogue needs to tell apart to answer
+`sys.objects`, `sys.tables`, `sys.views`, `sys.indexes` and the constraint views.
+Procedures, functions and triggers are not stored yet.
+
+**Variants:**
+- `Table` - A user or system table, `type` `U` or `S` in `sys.objects`.
+- `View` - A view, `type` `V`.
+- `Constraint` - A constraint: `PK`, `UQ`, `F`, `C` or `D` in `sys.objects`.
+- `Index` - An index. Not a row of `sys.objects` in SQL Server; the catalogue gives it an
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ObjectKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ObjectKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+
+
+
+### `meta::ObjectMeta`
+
+*Struct*
+
+A named object of the catalogue — table, view, constraint, index: the row behind
+`sys.objects` and
+the result of [`CatalogSnapshot::resolve_object`](crate::CatalogSnapshot::resolve_object).
+
+The name of a constraint or of an index lives here, not in
+[`ConstraintMeta`] or [`IndexMeta`]: a name is a property of the object, and one lookup
+table answers `OBJECT_NAME` for a table as for a constraint.
+
+**Fields:**
+- `id: crate::ids::ObjectId` - Identifier of the object, unique within its database.
+- `kind: ObjectKind` - Kind of object, which says which other `*Meta` describes it further.
+- `name: QualifiedName` - Three-part name of the object.
+- `database: vauban_storage::DbId` - Database the object belongs to, as `storage` numbers them.
+- `parent: Option<crate::ids::ObjectId>` - Containing object for a constraint or an index — its table — `None` for a table or a
+- `definition: Option<String>` - T-SQL text of a [`ObjectKind::View`], read by
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> ObjectMeta`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ObjectMeta) -> bool`
+
+
+
+### `meta::QualifiedName`
+
+*Struct*
+
+A name as a client wrote it, in three parts, database included.
+
+The parts are stored with the case they were given; comparison is the business of the
+resolution in `snapshot.rs`, which uses the collation of the database.
+
+**Fields:**
+- `database: String` - Database part, `master` in `master.sys.objects`.
+- `schema: String` - Schema part, `sys` in `master.sys.objects`.
+- `name: String` - Object part, `objects` in `master.sys.objects`.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &QualifiedName) -> bool`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Clone**
+  - `fn clone(self: &Self) -> QualifiedName`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `meta::SnapshotIsolationState`
+
+*Enum*
+
+The state of `ALLOW_SNAPSHOT_ISOLATION` of a database: the pair `sys.databases` publishes
+as `snapshot_isolation_state` (`tinyint`) and `snapshot_isolation_state_desc`
+(`nvarchar(60)`).
+
+[`Self::Off`] 0 / `OFF` is what a fresh database shows, [`Self::On`] 1 / `ON` what it
+shows after `ALTER DATABASE … SET ALLOW_SNAPSHOT_ISOLATION ON` (unit test
+`snapshot_isolation_state_desc_has_four_labels` in `database.rs`).
+
+[`Self::InTransitionToOn`] 2 and [`Self::InTransitionToOff`] 3 are the states a database
+shows while a switch waits for the transactions another session holds open. The catalogue
+represents them and does not produce them.
+
+**Variants:**
+- `Off` - 0, `OFF`: the database refuses `SET TRANSACTION ISOLATION LEVEL SNAPSHOT`.
+- `On` - 1, `ON`: the database keeps the versions a snapshot transaction reads.
+- `InTransitionToOn` - 2, `IN_TRANSITION_TO_ON`: a switch to `ON` waits for the open transactions.
+- `InTransitionToOff` - 3, `IN_TRANSITION_TO_OFF`: a switch to `OFF` waits for them.
+
+
+
+### `meta::TableMeta`
+
+*Struct*
+
+A table, with its columns and its constraints.
+
+**Fields:**
+- `id: crate::ids::ObjectId` - Identifier of the table as an object (`sys.tables.object_id`).
+- `storage_id: vauban_storage::TableId` - Identifier of the table in `storage`. The two are distinct: `alter_table` builds a
+- `database: vauban_storage::DbId` - Database the table lives in.
+- `schema: String` - Schema part of its name.
+- `name: String` - Object part of its name.
+- `columns: Vec<ColumnMeta>` - Columns, in the order of the [`Row`](vauban_storage::Row) of `storage`.
+- `clustered: Option<vauban_storage::IndexId>` - Index built on the clustered key, when the table has one. `storage` does not treat a
+- `constraints: Vec<ConstraintMeta>` - Constraints declared on the table.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> TableMeta`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableMeta) -> bool`
+
+
+## Module `snapshot`
+
+### `snapshot::CatalogSnapshot`
+
+*Struct*
+
+The catalogue as it stands for one transaction: the databases, objects and tables its
+snapshot makes visible.
+
+Handed out by [`Catalog::snapshot`]. Binder and planner read a snapshot, they do not read
+the [`Catalog`]: two statements of the same transaction see the same catalogue, and a
+`CREATE DATABASE` of another transaction does not appear in the middle of a statement.
+
+The rows are copied in when the snapshot is built, so its answers do not change under its
+reader. A snapshot built without a transaction — [`CatalogSnapshot::default`], which
+`binder` uses in its tests — holds no row and its six methods answer `None` or an empty
+slice (unit test `an_empty_snapshot_resolves_nothing`).
+
+**Methods:**
+
+- `fn database(self: &Self, name: &str) -> Option<&DatabaseMeta>` - The database named `name`, `None` when the name matches no database.
+- `fn resolve_object(self: &Self, db: &str, schema: Option<&str>, name: &str, default_schema: &str) -> Option<&ObjectMeta>` - The object named by one to three parts, `None` when the name resolves to nothing.
+- `fn table(self: &Self, id: ObjectId) -> Option<&crate::meta::TableMeta>` - The table of identifier `id`, `None` when `id` is not a table of this snapshot.
+- `fn view_definition(self: &Self, id: ObjectId) -> Option<&str>` - The T-SQL text of the view of identifier `id`, `None` when `id` is not a view.
+- `fn indexes_of(self: &Self, table: ObjectId) -> &[IndexMeta]` - The indexes of the table of identifier `table`, by increasing
+- `fn object_name(self: &Self, id: ObjectId) -> Option<QualifiedName>` - The three-part name of the object of identifier `id`, `None` when `id` names nothing.
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> CatalogSnapshot`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Methods of `snapshot::CatalogSnapshot`
+
+### `snapshot::CatalogSnapshot::resolve_object`
+
+*Function*
+
+The object named by one to three parts, `None` when the name resolves to nothing.
+
+`schema` is the schema the client wrote, `default_schema` the one of its session,
+used when `schema` is `None`. There is no second try: an object of `dbo` is not found
+under a session whose default schema is another one (`tests/snapshot.rs`,
+`resolve_unqualified_uses_default_schema`). A session gets `dbo`.
+
+The fourth part of a four-part name — the linked server — is no parameter here: the
+binder answers it (`binder/catalog_view.rs`, which resolves a name whose `server` is
+set to nothing).
+
+Schema and object are compared under the collation of the database `db` names, which
+folds the case of the characters CP1252 carries and leaves the others alone (module
+documentation).
+
+Two entries can match one written name — `t` and `t  `, `Été` and `été`, which
+`table.rs` keeps apart and the collation reads as one name: the object of the
+smallest [`ObjectId`] is the one answered, which is the one created first
+(`tests/snapshot.rs`, `two_tables_the_collation_reads_as_one_name_resolve_to_the_smallest_id`).
+
+A **system view** is looked up first, and from whichever database `db` names: the
+entries of `views/` belong to no one database, so `sys.tables` resolves to the same
+[`ObjectMeta`] read from `master` and from a user database, as SQL Server answers the
+same `object_id` for both (module documentation; `tests/snapshot.rs`,
+`a_system_view_is_visible_from_a_user_database`). The objects of the database are read
+next, so a user table whose schema is not `sys` keeps its own identifier
+(`tests/snapshot.rs`, `a_user_table_named_like_a_system_view_does_not_shadow_it`).
+
+```rust
+fn resolve_object(self: &Self, db: &str, schema: Option<&str>, name: &str, default_schema: &str) -> Option<&ObjectMeta>
+```
+
+
+
+### `snapshot::CatalogSnapshot::view_definition`
+
+*Function*
+
+The T-SQL text of the view of identifier `id`, `None` when `id` is not a view.
+
+The text is the one the file of `views/` that describes the view wrote — a `SELECT`
+over the internal table the view reads, which the binder expands in place of the name
+(`tests/snapshot.rs`, `sys_tables_resolves_to_a_view_with_its_definition`).
+
+`None` for a table, which carries no definition (`tests/snapshot.rs`,
+`a_resolved_table_carries_its_columns`), and for an identifier this snapshot does not
+hold (unit test `an_empty_snapshot_resolves_nothing`). The views of a snapshot are the
+system views of `views/`; `CREATE VIEW` is not implemented yet.
+
+```rust
+fn view_definition(self: &Self, id: ObjectId) -> Option<&str>
+```
