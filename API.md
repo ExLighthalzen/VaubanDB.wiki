@@ -17,7 +17,7 @@ Rust API of the workspace, one page per crate, generated from the source documen
 | [vauban-parser](API-vauban-parser) | Crate `vauban-parser`: T-SQL lexer and parser producing a complete, position-annotated AST. |
 | [vauban-binder](API-vauban-binder) | Crate `vauban-binder`: gives a meaning to the AST the `parser` produced. |
 | [vauban-planner](API-vauban-planner) | Crate `vauban-planner`: turns the bound logical plan into the physical plan the `executor` runs. |
-| [vauban-executor](API-vauban-executor) | Crate `vauban-executor`: runs a bound statement and produces its rows. |
+| [vauban-executor](API-vauban-executor) | Crate `vauban-executor`: runs a physical statement and hands its rows to a sink. |
 | [vauban-sysfn](API-vauban-sysfn) | Crate `vauban-sysfn`: registry of the T-SQL built-in functions. |
 
 ## Data

@@ -186,6 +186,10 @@ their tests.
 
 **Methods:**
 
+- `fn new<impl Into<String>>(number: u32, severity: u8, state: u8, message: impl Trait) -> Self` - Builds an error with `line` set to `0` and no `procedure`.
+- `fn with_line(self: Self, line: u32) -> Self` - Sets the 1-based line in the batch that raised the error.
+- `fn with_procedure<impl Into<String>>(self: Self, name: impl Trait) -> Self` - Sets the name of the stored procedure or trigger that raised the error.
+- `fn batch_scope(self: &Self) -> crate::BatchErrorScope` - What this error stops when it is raised during statement execution.
 - `fn incorrect_syntax_near(token: &str, line: u32) -> Self` - Error 102, severity 15, state 1: the parser met an
 - `fn invalid_object_name(name: &str) -> Self` - Error 208, severity 16, state 1: a table, view or
 - `fn parameters_supplied_to_non_function(name: &str) -> Self` - Error 215, severity 16, state 1: arguments were supplied to an object that is not
@@ -240,6 +244,7 @@ their tests.
 - `fn cannot_find_data_type(position: u32, name: &str) -> Self` - Error 2715, severity 16, state 3 (`DECLARE @x foo;`): a declaration names a type
 - `fn cannot_find_data_type_in_table(position: u32, name: &str) -> Self` - Error 2715, severity 16, state 6 (`CREATE TABLE t_unknown (a foo);`): the column
 - `fn must_declare_scalar_variable(name: &str) -> Self` - Error 137, severity 15, state 2 (`SELECT @x;`): a batch **reads** a variable it
+- `fn variable_already_declared(name: &str) -> Self` - Error 134, severity 15, state 1 (`DECLARE @x int; DECLARE @x int;`): a batch
 - `fn must_declare_scalar_variable_assigned(name: &str) -> Self` - Error 137, severity 15, state 1 (`SELECT @x = 1;`): a batch **assigns** a variable
 - `fn stack_limit_reached() -> Self` - Error 8631, severity 17, state 1 (`SELECT 1 + 1 + ... ;`, 20 000 terms): a flat
 - `fn insufficient_result_space_money(to: &str) -> Self` - Error 237, severity 16 (`SELECT CAST(CAST(300000 AS money) AS smallmoney);`): a
@@ -307,9 +312,17 @@ their tests.
 - `fn cannot_add_column_to_non_empty_table(column: &str, table: &str) -> Self` - Error 4901, severity 16, state 1 (`ALTER TABLE dbo.notempty ADD b int NOT NULL;`
 - `fn identity_insert_requires_column_list(table: &str) -> Self` - Error 8101, severity 16, state 1 (`INSERT INTO dbo.ident VALUES (5, 1);` on a table
 - `fn cannot_update_identity_column(column: &str) -> Self` - Error 8102, severity 16, state 1 (`UPDATE dbo.ident SET id = 2;` where `id` is an
+- `fn cannot_update_computed_column(column: &str) -> Self` - Error 271, severity 16, state 1 (`UPDATE dbo.tc SET c = 1;` where `c` is a computed
 - `fn column_invalid_in_having(table: &str, column: &str) -> Self` - Error 8121, severity 16, state 1
 - `fn column_count_does_not_match_table() -> Self` - Error 213, severity 16, state 1 (`INSERT INTO dbo.t2 VALUES (1);` on a two-column
 - `fn identity_insert_is_off(table: &str) -> Self` - Error 544, severity 16, state 1
+- `fn more_columns_than_values() -> Self` - Error 109, severity 15, state 1 (`INSERT INTO dbo.t2 (a, b) VALUES (1);`): the
+- `fn more_values_than_columns() -> Self` - Error 110, severity 15, state 1 (`INSERT INTO dbo.t2 (a) VALUES (1, 2);`): the
+- `fn select_list_shorter_than_insert_list() -> Self` - Error 120, severity 15, state 1 (`INSERT INTO dbo.t2 (a, b) SELECT 1;`): the
+- `fn select_list_longer_than_insert_list() -> Self` - Error 121, severity 15, state 1 (`INSERT INTO dbo.t2 (a) SELECT 1, 2;`): the select
+- `fn column_specified_more_than_once(column: &str) -> Self` - Error 264, severity 16, state 1 (`INSERT INTO dbo.t2 (a, a) VALUES (1, 2);`): a
+- `fn default_or_null_as_identity_value() -> Self` - Error 339, severity 16, state 1 (`INSERT INTO dbo.ident (id, v) VALUES (NULL, 1);`
+- `fn table_value_constructor_rows_differ() -> Self` - Error 10709, severity 16, state 1 (`INSERT INTO dbo.t2 (a, b) VALUES (1, 2), (3);`):
 - `fn deadlock_victim(process_id: i64, resource: &str) -> Self` - Error 1205, severity 13, state 51: this session was picked as the victim of a
 - `fn lock_request_timeout_on_row() -> Self` - Error 1222, severity 16, state 51: a wait for a **row** lock hit `LOCK_TIMEOUT`.
 - `fn lock_request_timeout_on_object() -> Self` - Error 1222, severity 16, state 56: a wait for an **object** lock hit
@@ -337,6 +350,8 @@ their tests.
 - `fn collate_on_non_string_column(ty: &str) -> Self` - Error 447, severity 16, state 1: a `COLLATE` clause written in a column definition
 - `fn must_declare_table_variable(name: &str) -> Self` - Error 1087, severity 15, state 2: a statement reads or writes a table variable
 - `fn linked_server_not_found(server: &str) -> Self` - Error 7202, severity 11, state 2: the first part of a four-part name is not a
+- `fn duplicate_correlation_name(name: &str) -> Self` - Error 1011, severity 16, state 1: two sources of one `FROM` clause carry the same
+- `fn correlation_name_is_a_table_name(alias: &str, table: &str) -> Self` - Error 1012, severity 16, state 1: the alias of one source of a `FROM` clause is the
 - `fn same_exposed_names(first: &str, second: &str) -> Self` - Error 1013, severity 16, state 1: two sources of one `FROM` clause expose the same
 - `fn table_is_ambiguous(name: &str) -> Self` - Error 8154, severity 16, state 1: the target of an `UPDATE` or of a `DELETE`
 - `fn no_column_name_in_derived_table(position: i64, name: &str) -> Self` - Error 8155, severity 16, state 2: a column of a derived table has no name.
@@ -347,10 +362,6 @@ their tests.
 - `fn database_does_not_exist(name: &str) -> Self` - Error 2702, severity 16, state 2: a statement names a database that does not exist
 - `fn cannot_find_object_to_truncate(name: &str) -> Self` - Error 4701, severity 16, state 1: a `TRUNCATE TABLE` names a table that does not
 - `fn cannot_open_login_database(requested: &str, default_database: &str) -> Self` - Error 4063, severity 11, state 1: the login asked for a database it cannot open and
-- `fn new<impl Into<String>>(number: u32, severity: u8, state: u8, message: impl Trait) -> Self` - Builds an error with `line` set to `0` and no `procedure`.
-- `fn with_line(self: Self, line: u32) -> Self` - Sets the 1-based line in the batch that raised the error.
-- `fn with_procedure<impl Into<String>>(self: Self, name: impl Trait) -> Self` - Sets the name of the stored procedure or trigger that raised the error.
-- `fn batch_scope(self: &Self) -> crate::BatchErrorScope` - What this error stops when it is raised during statement execution.
 
 **Traits:** Error, Eq
 
@@ -358,14 +369,14 @@ their tests.
 
 - **From**
   - `fn from(err: InternalError) -> Self`
-- **Clone**
-  - `fn clone(self: &Self) -> SqlError`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SqlError) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SqlError`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -562,6 +573,25 @@ COLLATE cannot apply to an expression of type int.
 
 ```rust
 fn collate_on_non_string(ty: &str) -> Self
+```
+
+
+
+### `sql_error::SqlError::column_count_does_not_match_table`
+
+*Function*
+
+Error 213, severity 16, state 1 (`INSERT INTO dbo.t2 VALUES (1);` on a two-column
+table): the values supplied to an `INSERT` do not match the table definition.
+
+No argument.
+
+```text
+The supplied values do not match the columns of the table.
+```
+
+```rust
+fn column_count_does_not_match_table() -> Self
 ```
 
 
@@ -1239,6 +1269,25 @@ fn more_than_one_clustered_index(table_name: &str, existing_index: &str) -> Self
 
 
 
+### `sql_error::SqlError::more_values_than_columns`
+
+*Function*
+
+Error 110, severity 15, state 1 (`INSERT INTO dbo.t2 (a) VALUES (1, 2);`): the
+column list of an `INSERT` names fewer columns than a `VALUES` row supplies.
+
+No argument.
+
+```text
+The INSERT column list names fewer columns than the VALUES row supplies; the two counts have to match.
+```
+
+```rust
+fn more_values_than_columns() -> Self
+```
+
+
+
 ### `sql_error::SqlError::multi_part_identifier`
 
 *Function*
@@ -1443,6 +1492,25 @@ Value out of range for type real: 10000000000000000000000000000000000000000.0000
 
 ```rust
 fn overflow_for_type(ty: &str, value: f64) -> Self
+```
+
+
+
+### `sql_error::SqlError::select_list_longer_than_insert_list`
+
+*Function*
+
+Error 121, severity 15, state 1 (`INSERT INTO dbo.t2 (a) SELECT 1, 2;`): the select
+list of an `INSERT … SELECT` supplies more items than the column list names.
+
+No argument.
+
+```text
+The select list of the INSERT supplies more items than its column list; the two counts have to match.
+```
+
+```rust
+fn select_list_longer_than_insert_list() -> Self
 ```
 
 

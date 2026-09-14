@@ -64,6 +64,8 @@ the AST, which the parser made iterative. What is bounded here is the descent of
 - [`context`](#module-context)
 - [`context::BindContext`](#methods-of-contextbindcontext)
 - [`statement`](#module-statement)
+- [`variables`](#module-variables)
+- [`variables::BatchVariables`](#methods-of-variablesbatchvariables)
 
 ## Module `bound`
 
@@ -185,10 +187,10 @@ conversion is materialised as a [`BoundExprKind::Convert`] node.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExprKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -231,6 +233,7 @@ compilation of the consumers of the workspace.
 - `Update(UpdatePlan)` - `UPDATE`..
 - `Delete(DeletePlan)` - `DELETE`..
 - `SetVariable{ name: String, value: BoundExpr }` - `SET @x = e`, the assignment of one variable..
+- `SelectAssign{ input: Box<LogicalPlan>, assignments: Vec<(String, BoundExpr)> }` - `SELECT @x = a, @y = b FROM t …`, the assignment of variables from the rows of a
 - `Declare(Vec<BoundDeclaration>)` - `DECLARE @a int, @b varchar(10) = 'x'`, in the order the declarations were written.
 - `If{ condition: BoundExpr, then_: Box<BoundStatement>, else_: Option<Box<BoundStatement>> }` - `IF p stmt [ELSE stmt]`..
 - `While{ condition: BoundExpr, body: Box<BoundStatement> }` - `WHILE p stmt`..
@@ -491,14 +494,14 @@ A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LogicalOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LogicalOp`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -590,14 +593,14 @@ Which set operator a [`LogicalPlan::SetOp`] applies..
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SetOpKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SetOpKind`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -749,6 +752,8 @@ hands over in production.
 
 - `resolve_table`: Resolves a one- to four-part table or view name against the current database and the
 - `view_definition`: The T-SQL text of the view of identifier `object`, `None` when `object` is not a
+- `identity_column`: The `IDENTITY` column of the table of identifier `object`, `None` for a table
+- `computed_columns`: The computed columns of the table of identifier `object`, empty when it declares
 - `classify_table_reference`: Classifies the written name in the current database and default schema.
 
 
@@ -765,6 +770,10 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> NoVariables`
 - **PartialEq**
   - `fn eq(self: &Self, other: &NoVariables) -> bool`
 - **Clone**
@@ -773,10 +782,6 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **VariableScope**
   - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> NoVariables`
 
 
 
@@ -794,10 +799,10 @@ What [`CatalogView::resolve_table`] found behind a written name.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ResolvedTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ResolvedTable`
 
 
 
@@ -815,14 +820,14 @@ What a resolved name turned out to be.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTableKind`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -843,20 +848,20 @@ booleans, hence `Copy` and a field of [`BindContext`] by value.
 - `concat_null_yields_null: bool` - `SET CONCAT_NULL_YIELDS_NULL`: `'a' + NULL` is `NULL` instead of `'a'`.
 - `numeric_roundabort: bool` - `SET NUMERIC_ROUNDABORT`: losing precision in a numeric operation raises.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SessionOptions`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> Self`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SessionOptions`
 
 
 
@@ -875,12 +880,12 @@ The classification needed before interpreting arguments attached to a table name
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableReferenceKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableReferenceKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -943,4 +948,60 @@ decides, not the site.
 
 ```rust
 fn bind(stmt: &vauban_parser::Statement, ctx: &crate::context::BindContext) -> vauban_errors::SqlResult<crate::bound::BoundStatement>
+```
+
+
+## Module `variables`
+
+### `variables::BatchVariables`
+
+*Struct*
+
+The variables a batch has declared so far, with their declared types.
+
+The scope the session builds for a batch: empty at the start, one entry per
+[`BoundDeclaration`] the session enters with [`BatchVariables::declare`] after the
+binder answered a [`BoundStatement::Declare`]. Names are looked up without regard to
+case, ASCII-wise: `@x` and `@X` are one variable (`tests/bind_variables.rs`,
+`the_scope_is_case_insensitive`).
+
+The type is read through [`VariableScope`], the trait [`BindContext`] borrows; nothing
+here is mutable behind a shared reference, so the scope does not change while a
+statement is being bound.
+
+**Methods:**
+
+- `fn new() -> Self` - A scope with no variable.
+- `fn declare(self: & mut Self, name: &str, ty: TypeInfo) -> SqlResult<()>` - Enters `name` (`@` included) with its declared type.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
+- **VariableScope**
+  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
+- **Default**
+  - `fn default() -> BatchVariables`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Methods of `variables::BatchVariables`
+
+### `variables::BatchVariables::declare`
+
+*Function*
+
+Enters `name` (`@` included) with its declared type.
+
+## Errors
+
+Error 134 when a variable of that name, in any case, is already in the scope. The
+binder raises the same 134 on a `DECLARE` of a name already in scope
+(`tests/bind_variables.rs`, `a_second_declare_of_the_same_name_is_134`), so a
+caller that declares what the binder accepted does not meet this error; it stands
+for a caller that skips the binder.
+
+```rust
+fn declare(self: & mut Self, name: &str, ty: TypeInfo) -> SqlResult<()>
 ```

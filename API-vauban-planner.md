@@ -15,10 +15,11 @@ The nodes whose translation is one-to-one,
 [`LogicalPlan::OneRow`](vauban_binder::LogicalPlan::OneRow),
 `Values`, `Scan`, `Filter`, `Project` and `Limit`, become
 [`PhysicalPlan::OneRow`], `Values`, [`TableScan`](PhysicalPlan::TableScan), `Filter`,
-`Project` and [`Top`](PhysicalPlan::Top). No planning rule is written yet: a `Filter`
-over a scan keeps its shape even when the catalogue declares a unique index on the
-filtered column (`tests/trivial.rs`, `filter_project_over_scan_keeps_its_shape`), and
-the six other nodes of [`LogicalPlan`](vauban_binder::LogicalPlan) — `Join`,
+`Project` and [`Top`](PhysicalPlan::Top). A `Filter` over a scan becomes an
+[`IndexSeek`](PhysicalPlan::IndexSeek) when its predicate covers a prefix of an index
+of the scanned table (`seek.rs`; `tests/trivial.rs`,
+`filter_project_over_scan_becomes_a_seek_under_the_project`). The six other nodes of
+[`LogicalPlan`](vauban_binder::LogicalPlan) — `Join`,
 `Aggregate`, `Sort`, `Distinct`, `SetOp`, `Subquery` — answer an internal error saying
 they are not implemented yet (`tests/trivial.rs`, `join_is_not_implemented_yet`,
 `aggregate_sort_and_distinct_are_not_implemented_yet`,
@@ -44,11 +45,11 @@ and declare no type of their own.
 | `dml.rs` | `INSERT`, `UPDATE` and `DELETE` |
 | `setop.rs` | `UNION`, `EXCEPT` and `INTERSECT` |
 
-Each rule file holds the entry point `plan.rs` calls, and that entry point answers for
-its form until the rule is written: an internal error for a node that has to be built
-([`plan`] then fails), `Ok(None)` for the two hooks that rewrite a node `plan.rs`
-already builds — a seek in place of a filter (`seek::try_index_seek`) and a top-N in
-place of a sort followed by a top (`sort::try_top_n`).
+Each rule file holds the entry point `plan.rs` calls. Until its rule is written, that
+entry point answers for its form: an internal error for a node that has to be built
+([`plan`] then fails), `Ok(None)` for a hook that rewrites a node `plan.rs` already
+builds, as the top-N in place of a sort followed by a top (`sort::try_top_n`) still
+does. The seek in place of a filter (`seek::try_index_seek`) is written.
 
 # Where the context comes from
 
@@ -294,7 +295,7 @@ which is why the whole list is declared here and the enum is not `#[non_exhausti
 - `OneRow` - One row, zero column: the source of a `SELECT` without `FROM`.
 - `Values{ rows: Vec<Vec<vauban_binder::BoundExpr>>, schema: vauban_binder::OutputSchema }` - Constant rows.
 - `TableScan{ table: vauban_catalog::TableId, columns: Vec<vauban_binder::ColumnBinding>, alias: String, schema: vauban_binder::OutputSchema }` - Reads the rows of one table, in the order `storage` hands them out.
-- `IndexSeek{ index: vauban_storage::IndexId, range: KeyRangeExpr, columns: Vec<vauban_binder::ColumnBinding>, direction: vauban_storage::Direction, schema: vauban_binder::OutputSchema }` - Reads the rows an index serves for a range of keys. Not produced yet.
+- `IndexSeek{ index: vauban_storage::IndexId, range: KeyRangeExpr, columns: Vec<vauban_binder::ColumnBinding>, direction: vauban_storage::Direction, schema: vauban_binder::OutputSchema }` - Reads the rows an index serves for a range of keys.
 - `Filter{ input: Box<PhysicalPlan>, predicate: vauban_binder::BoundExpr }` - Keeps the rows of `input` for which `predicate` is true.
 - `Project{ input: Box<PhysicalPlan>, exprs: Vec<vauban_binder::BoundProjection>, schema: vauban_binder::OutputSchema }` - Computes a new row from each row of `input`.
 - `Top{ input: Box<PhysicalPlan>, top: vauban_binder::BoundTop }` - `TOP n [PERCENT] [WITH TIES]` over `input`, without a sort of its own.
