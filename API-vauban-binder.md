@@ -101,10 +101,10 @@ One `WHEN … THEN …` arm of a bound `CASE`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundCaseArm`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundCaseArm`
 
 
 
@@ -209,10 +209,10 @@ for a column SQL Server leaves unnamed (`SELECT 1`).
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundProjection`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundProjection`
 
 
 
@@ -266,10 +266,10 @@ A bound `TOP` clause.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundTop`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundTop`
 
 
 
@@ -293,10 +293,10 @@ have the name and the type to print without a catalogue.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnBinding`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -322,14 +322,14 @@ The AST keeps the form the user wrote, the bound plan keeps the meaning: `!<` be
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &CompareOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> CompareOp`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -463,20 +463,25 @@ reads the words into this struct and raises 1047 and 1065.
 - `readpast: bool` - `READPAST`, which skips the locked rows instead of waiting.
 - `nowait: bool` - `NOWAIT`, which raises instead of waiting.
 
+**Methods:**
+
+- `fn locks_the_table(self: &Self) -> bool` - Whether the hints ask for a lock on the whole table: `TABLOCK` or `TABLOCKX`.
+- `fn locks_exclusively(self: &Self) -> bool` - Whether the hints ask for an exclusive lock: `XLOCK` or `TABLOCKX`.
+
 **Traits:** Copy, Eq
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Clone**
-  - `fn clone(self: &Self) -> LockHints`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LockHints) -> bool`
 - **Default**
   - `fn default() -> LockHints`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Clone**
+  - `fn clone(self: &Self) -> LockHints`
 
 
 
@@ -494,14 +499,14 @@ A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LogicalOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LogicalOp`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -553,10 +558,10 @@ One column of an [`OutputSchema`].
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> OutputColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> OutputColumn`
 
 
 
@@ -770,6 +775,10 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **VariableScope**
+  - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
@@ -778,10 +787,6 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
   - `fn eq(self: &Self, other: &NoVariables) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> NoVariables`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **VariableScope**
-  - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
 
 
 
@@ -799,10 +804,10 @@ What [`CatalogView::resolve_table`] found behind a written name.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTable`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -820,14 +825,14 @@ What a resolved name turned out to be.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTableKind`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -852,16 +857,16 @@ booleans, hence `Copy` and a field of [`BindContext`] by value.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SessionOptions`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> Self`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SessionOptions`
 
 
 
@@ -876,7 +881,7 @@ The classification needed before interpreting arguments attached to a table name
 - `TableValuedFunction` - A table-valued function whose arguments are expressions, not hints.
 - `Unknown` - No classification is available; the arguments are read as a table hint.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 

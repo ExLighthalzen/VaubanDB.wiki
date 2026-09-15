@@ -85,6 +85,7 @@ The two index statements are routed from the same `Ddl` match to `ddl_index.rs`:
 - [`ops::limit`](#module-opslimit)
 - [`row`](#module-row)
 - [`statement`](#module-statement)
+- [`txn_exec`](#module-txn_exec)
 
 ## Module `vauban_executor`
 
@@ -114,6 +115,13 @@ The operators, one file each: the [`Operator`](crate::Operator) implementations 
 
 The `build` function of a file whose operator is not written yet answers the internal
 error 50000 ([`not_implemented`]).
+
+
+
+### Module: txn_exec
+
+Transactions: `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVE TRANSACTION`, `@@TRANCOUNT`,
+`XACT_ABORT`, and the frame around each statement that gives it its atomicity.
 
 
 ## Module `compile`
@@ -205,16 +213,16 @@ order of the calls is part of what a test reads on this sink
 
 **Trait Implementations:**
 
+- **RowSink**
+  - `fn columns(self: & mut Self, schema: &OutputSchema) -> SqlResult<()>`
+  - `fn row(self: & mut Self, row: &[Value]) -> SqlResult<()>`
+  - `fn info(self: & mut Self, message: &InfoMessage) -> SqlResult<()>`
 - **Default**
   - `fn default() -> CollectSink`
 - **Clone**
   - `fn clone(self: &Self) -> CollectSink`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **RowSink**
-  - `fn columns(self: & mut Self, schema: &OutputSchema) -> SqlResult<()>`
-  - `fn row(self: & mut Self, row: &[Value]) -> SqlResult<()>`
-  - `fn info(self: & mut Self, message: &InfoMessage) -> SqlResult<()>`
 
 
 
@@ -294,6 +302,10 @@ and lends it to each statement through [`ExecContext::with_session`]. The fields
 what the statements of a batch share: the variables, `@@ROWCOUNT`, `@@TRANCOUNT`, the
 transaction the session keeps open across statements, `XACT_ABORT` and `@@ERROR`.
 
+Isolation level and lock timeout are the session-wide defaults set by
+`SET TRANSACTION ISOLATION LEVEL` and `SET LOCK_TIMEOUT`; the level is applied when
+`BEGIN TRANSACTION` opens a new transaction, the timeout when a lock is taken.
+
 **Fields:**
 - `variables: std::collections::HashMap<String, vauban_types::Value>` - The declared variables, keyed by name with the `@`.
 - `rowcount: i64` - `@@ROWCOUNT`: what the previous statement produced or changed.
@@ -301,11 +313,15 @@ transaction the session keeps open across statements, `XACT_ABORT` and `@@ERROR`
 - `txn: Option<vauban_txn::TxnHandle>` - The transaction the session keeps open across statements, `None` in autocommit.
 - `xact_abort: bool` - `SET XACT_ABORT`: whether a run-time error rolls back the whole transaction.
 - `last_error: u32` - `@@ERROR`: the number of the last error, `0` after a statement that raised no error.
+- `savepoints: std::collections::HashMap<String, vauban_storage::SavepointId>` - Named savepoints created by `SAVE TRANSACTION`, keyed by name as written.
+- `stmt_savepoint: Option<vauban_storage::SavepointId>` - The savepoint of the currently running statement, taken by [`begin_statement`] and
+- `isolation: vauban_txn::IsolationLevel` - The isolation level of the session, applied when `BEGIN TRANSACTION` opens a new
+- `lock_timeout: vauban_txn::LockTimeout` - The lock timeout of the session, applied when a lock is taken.
 
 **Trait Implementations:**
 
 - **Default**
-  - `fn default() -> ExecSession`
+  - `fn default() -> Self`
 - **Clone**
   - `fn clone(self: &Self) -> ExecSession`
 - **Debug**
@@ -796,4 +812,44 @@ As [`execute`].
 
 ```rust
 fn execute_collect(stmt: &vauban_planner::PhysicalStatement, ctx: & mut crate::context::ExecContext) -> vauban_errors::SqlResult<(crate::row::ExecOutcome, crate::row::RowSet)>
+```
+
+
+## Module `txn_exec`
+
+### `txn_exec::begin_statement`
+
+*Function*
+
+What the executor does before a statement runs: take a savepoint for the atomicity of
+the statement when a transaction is open.
+
+## Errors
+
+`InternalError::Bug` when the TransactionManager is missing from the context while a
+transaction is open.
+
+```rust
+fn begin_statement(ctx: & mut crate::context::ExecContext) -> vauban_errors::SqlResult<()>
+```
+
+
+
+### `txn_exec::end_statement`
+
+*Function*
+
+What the executor does after a statement ran, on success as on error: rolls the
+statement back to its savepoint on error (unless `XACT_ABORT ON`), or discards the
+savepoint on success.
+
+On `XACT_ABORT ON` the whole transaction is rolled back.
+
+## Errors
+
+`InternalError::Bug` when the TransactionManager is missing from the context while a
+transaction is open, or when a rollback to the statement savepoint fails.
+
+```rust
+fn end_statement(ctx: & mut crate::context::ExecContext, result: &vauban_errors::SqlResult<crate::row::ExecOutcome>) -> vauban_errors::SqlResult<()>
 ```

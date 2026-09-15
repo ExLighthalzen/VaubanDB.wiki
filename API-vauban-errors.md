@@ -240,7 +240,10 @@ their tests.
 - `fn cannot_construct_type(ty: &str) -> Self` - Error 289, severity 16, state 1 for `date` (`SELECT DATEFROMPARTS(2020,99,1);`),
 - `fn not_a_recognized_name(name: &str, kind: &str) -> Self` - Error 195, severity 15, state 10 (`SELECT NO_SUCH_FN(1);`): a name used as a
 - `fn invalid_operand_type(ty: &str, operator: &str) -> Self` - Error 8117, severity 16, state 1 (`SELECT ~CAST(1.5 AS float);`): an operator has no
+- `fn break_without_while() -> Self` - Error 135, severity 15, state 1 (`BREAK;` outside a `WHILE`): a BREAK statement
+- `fn continue_without_while() -> Self` - Error 136, severity 15, state 1 (`CONTINUE;` outside a `WHILE`): a CONTINUE
 - `fn non_boolean_expression(near: &str) -> Self` - Error 4145, severity 15, state 1 (`IF 1 SELECT 1;`): a place that requires a
+- `fn return_with_value_outside_procedure() -> Self` - Error 178, severity 15, state 1 (`RETURN 1;` outside a procedure): a RETURN
 - `fn cannot_find_data_type(position: u32, name: &str) -> Self` - Error 2715, severity 16, state 3 (`DECLARE @x foo;`): a declaration names a type
 - `fn cannot_find_data_type_in_table(position: u32, name: &str) -> Self` - Error 2715, severity 16, state 6 (`CREATE TABLE t_unknown (a foo);`): the column
 - `fn must_declare_scalar_variable(name: &str) -> Self` - Error 137, severity 15, state 2 (`SELECT @x;`): a batch **reads** a variable it
@@ -298,6 +301,9 @@ their tests.
 - `fn ambiguous_column_name(name: &str) -> Self` - Error 209, severity 16, state 1 (`SELECT c FROM (SELECT 1 AS c) AS x CROSS JOIN
 - `fn only_one_expression_in_subquery() -> Self` - Error 116, severity 16, state 1 (`SELECT 1 WHERE 1 = (SELECT a, b FROM dbo.t2);`):
 - `fn assignment_mixed_with_data_retrieval() -> Self` - Error 141, severity 15, state 1 (`DECLARE @x int; SELECT @x = a, b FROM dbo.t2;`):
+- `fn nested_aggregate() -> Self` - Error 130, severity 15, state 1 (`SELECT SUM(COUNT(*)) FROM dbo.t2;`): an
+- `fn aggregate_in_group_by() -> Self` - Error 144, severity 15, state 1 (`SELECT a FROM dbo.t2 GROUP BY SUM(b);`): a
+- `fn aggregate_in_where() -> Self` - Error 147, severity 15, state 1 (`SELECT a FROM dbo.t2 WHERE COUNT(*) > 1;`): a
 - `fn order_by_item_not_in_distinct_select_list() -> Self` - Error 145, severity 15, state 1 (`SELECT DISTINCT a FROM dbo.t2 ORDER BY b;`): an
 - `fn set_operator_column_count_mismatch() -> Self` - Error 205, severity 16, state 1
 - `fn transaction_count_after_execute(previous: i64, current: i64) -> Self` - Error 266, severity 16, state 2
@@ -362,6 +368,8 @@ their tests.
 - `fn database_does_not_exist(name: &str) -> Self` - Error 2702, severity 16, state 2: a statement names a database that does not exist
 - `fn cannot_find_object_to_truncate(name: &str) -> Self` - Error 4701, severity 16, state 1: a `TRUNCATE TABLE` names a table that does not
 - `fn cannot_open_login_database(requested: &str, default_database: &str) -> Self` - Error 4063, severity 11, state 1: the login asked for a database it cannot open and
+- `fn derived_table_more_columns_than_column_list(alias: &str) -> Self` - Error 8158, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c, 2 AS d) AS t(x);`):
+- `fn derived_table_fewer_columns_than_column_list(alias: &str) -> Self` - Error 8159, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c) AS t(x, y);`):
 
 **Traits:** Error, Eq
 
