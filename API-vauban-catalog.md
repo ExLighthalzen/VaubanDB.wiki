@@ -43,6 +43,7 @@ client reads is a view over them.
 - [`def`](#module-def)
 - [`ids`](#module-ids)
 - [`meta`](#module-meta)
+- [`meta::SnapshotIsolationState`](#methods-of-metasnapshotisolationstate)
 - [`snapshot`](#module-snapshot)
 - [`snapshot::CatalogSnapshot`](#methods-of-snapshotcatalogsnapshot)
 
@@ -155,6 +156,35 @@ The error of the `storage` calls [`table::refresh`] makes.
 
 ```rust
 fn referencing_foreign_keys(self: &Self, table: ObjectId) -> SqlResult<Vec<ReferencingForeignKey>>
+```
+
+
+
+### `catalog::Catalog::set_database_option`
+
+*Function*
+
+Switches `option` on or off for the database `db`, inside `txn`.
+
+The row of the catalogue is rewritten as an ordinary versioned row, so the switch is
+visible to `txn` at once, to the others at the commit, and undone by a rollback
+without a compensating action (unit tests `set_database_option_changes_the_snapshot_view`
+and `set_database_option_rolls_back`). A [`CatalogSnapshot`](crate::CatalogSnapshot)
+is rebuilt from the rows at each [`Catalog::snapshot`] call (`snapshot.rs`), so the
+write is what a later reader sees; the catalogue holds no cached copy of a
+[`DatabaseMeta`](crate::DatabaseMeta) to invalidate.
+
+Binding `ALTER DATABASE … SET`, executing it and making the options effective belong
+to other crates: this method writes the flag and nothing else.
+
+## Errors
+
+[`InternalError::Bug`] when no row of the catalogue visible to `txn` carries `db` —
+the caller resolved a database the catalogue does not hold — and the error of a
+`storage` call otherwise.
+
+```rust
+fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>
 ```
 
 
@@ -524,6 +554,17 @@ switches. The other options of `ALTER DATABASE … SET` are not stored.
 - `ReadCommittedSnapshot` - `READ_COMMITTED_SNAPSHOT`, stored in [`DatabaseMeta::read_committed_snapshot`].
 - `AllowSnapshotIsolation` - `ALLOW_SNAPSHOT_ISOLATION`, stored in [`DatabaseMeta::snapshot_isolation`] as
 
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DatabaseOption) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> DatabaseOption`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
 
 
 ### `meta::IdentitySpec`
@@ -701,6 +742,23 @@ represents them and does not produce them.
 - `InTransitionToOn` - 2, `IN_TRANSITION_TO_ON`: a switch to `ON` waits for the open transactions.
 - `InTransitionToOff` - 3, `IN_TRANSITION_TO_OFF`: a switch to `OFF` waits for them.
 
+**Methods:**
+
+- `fn state(self: Self) -> u8` - The number `sys.databases.snapshot_isolation_state` carries for this state.
+- `fn desc(self: Self) -> &'static str` - The text `sys.databases.snapshot_isolation_state_desc` carries for this state.
+- `fn from_state(state: u8) -> Option<Self>` - The state a stored `snapshot_isolation_state` names, `None` for a number outside the
+
+**Traits:** Copy, Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SnapshotIsolationState) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SnapshotIsolationState`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
 
 
 ### `meta::TableMeta`
@@ -731,6 +789,19 @@ A table, with its columns and its constraints.
   - `fn eq(self: &Self, other: &TableMeta) -> bool`
 
 
+## Methods of `meta::SnapshotIsolationState`
+
+### `meta::SnapshotIsolationState::state`
+
+*Function*
+
+The number `sys.databases.snapshot_isolation_state` carries for this state.
+
+```rust
+fn state(self: Self) -> u8
+```
+
+
 ## Module `snapshot`
 
 ### `snapshot::CatalogSnapshot`
@@ -752,18 +823,20 @@ slice (unit test `an_empty_snapshot_resolves_nothing`).
 **Methods:**
 
 - `fn database(self: &Self, name: &str) -> Option<&DatabaseMeta>` - The database named `name`, `None` when the name matches no database.
+- `fn database_by_id(self: &Self, id: vauban_storage::DbId) -> Option<&DatabaseMeta>` - The database of identifier `id`, `None` when this snapshot holds no such database.
 - `fn resolve_object(self: &Self, db: &str, schema: Option<&str>, name: &str, default_schema: &str) -> Option<&ObjectMeta>` - The object named by one to three parts, `None` when the name resolves to nothing.
 - `fn table(self: &Self, id: ObjectId) -> Option<&crate::meta::TableMeta>` - The table of identifier `id`, `None` when `id` is not a table of this snapshot.
+- `fn table_by_storage(self: &Self, storage_id: vauban_storage::TableId) -> Option<&TableMeta>` - The table whose storage identifier is `storage_id`, `None` when no table of this
 - `fn view_definition(self: &Self, id: ObjectId) -> Option<&str>` - The T-SQL text of the view of identifier `id`, `None` when `id` is not a view.
 - `fn indexes_of(self: &Self, table: ObjectId) -> &[IndexMeta]` - The indexes of the table of identifier `table`, by increasing
 - `fn object_name(self: &Self, id: ObjectId) -> Option<QualifiedName>` - The three-part name of the object of identifier `id`, `None` when `id` names nothing.
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> CatalogSnapshot`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> CatalogSnapshot`
 
 
 ## Methods of `snapshot::CatalogSnapshot`

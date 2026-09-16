@@ -35,6 +35,7 @@ their documentation are declared but produced by no V1 grammar rule, so that `bi
 - [`ast::query`](#module-astquery)
 - [`ast::stmt`](#module-aststmt)
 - [`parser`](#module-parser)
+- [`parser::parameters`](#module-parserparameters)
 - [`span`](#module-span)
 - [`span::Span`](#methods-of-spanspan)
 
@@ -2906,14 +2907,14 @@ The session settings that change how a batch is parsed.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ParseOptions`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ParseOptions) -> bool`
 - **Default**
   - `fn default() -> Self`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ParseOptions`
 
 
 
@@ -2941,6 +2942,63 @@ no error recovery and no list of errors.
 
 ```rust
 fn parse_batch(text: &str, opts: &ParseOptions) -> vauban_errors::SqlResult<crate::ast::stmt::Batch>
+```
+
+
+## Module `parser::parameters`
+
+### `parser::parameters::ParameterDeclaration`
+
+*Struct*
+
+One parameter declared in the `@params` string of `sp_executesql`.
+
+**Fields:**
+- `name: String` - The parameter name, `@` included.
+- `ty: crate::ast::expr::DataType` - The declared data type.
+- `output: bool` - True for `OUTPUT` (or `OUT`).
+- `span: crate::span::Span` - Position of the whole declaration.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ParameterDeclaration) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ParameterDeclaration`
+
+
+
+### `parser::parameters::parse_parameter_declarations`
+
+*Function*
+
+Reads a parameter declaration string (`@params`) as a list of [`ParameterDeclaration`].
+
+The grammar is:
+
+```text
+parameter_list ::= /* empty */ | parameter { ',' parameter }
+parameter       ::= '@' name [ AS ] type [ OUT | OUTPUT ] [ '=' expr ] [ READONLY ]
+```
+
+A type is read by [`parse_data_type`], which handles `int`, `nvarchar(50)`,
+`nvarchar(max)`, `decimal(10,2)`, `varbinary(16)`, `datetime2(3)`, etc.
+
+SQL Server accepts default values (`= expr`) and `READONLY` in the parameter string,
+but raises semantic errors later (134 for duplicate name, 346 for READONLY on
+a non-table-valued parameter, 2715 for an unknown type). This parser accepts them
+syntactically.
+
+## Errors
+
+- Syntax error 102 / 156 on a name without `@`, a missing type, or a trailing comma.
+
+```rust
+fn parse_parameter_declarations(text: &str, opts: &crate::parser::ParseOptions) -> vauban_errors::SqlResult<Vec<ParameterDeclaration>>
 ```
 
 
@@ -2980,12 +3038,12 @@ Consequence: neither `Span` nor any AST node derives `Hash`, because
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> Span`
 - **PartialEq**
   - `fn eq(self: &Self, _other: &Self) -> bool`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> Span`
 
 
 ## Methods of `span::Span`

@@ -25,6 +25,7 @@ values and `Token` values into bytes. Only `session` and `cli` use it.
 
 ## Contents
 
+- [`vauban_tds`](#module-vauban_tds)
 - [`batch`](#module-batch)
 - [`error`](#module-error)
 - [`login7`](#module-login7)
@@ -35,6 +36,38 @@ values and `Token` values into bytes. Only `session` and `cli` use it.
 - [`stream`](#module-stream)
 - [`tm`](#module-tm)
 - [`tokens`](#module-tokens)
+
+## Module `vauban_tds`
+
+**vauban_tds**
+
+
+
+### `ResetConnection`
+
+*Enum*
+
+Whether the client asks the server to reset the connection state
+([MS-TDS] 2.2.3.1.2 Status: RESETCONNECTION and RESETCONNECTIONSKIPTRAN).
+
+**Variants:**
+- `None` - No reset requested.
+- `Full` - RESETCONNECTION (0x08): full reset.
+- `SkipTransaction` - RESETCONNECTIONSKIPTRAN (0x10): reset, skipping transaction rollback.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> ResetConnection`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ResetConnection) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ResetConnection`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
 
 ## Module `batch`
 
@@ -47,6 +80,7 @@ Decoded SQL_BATCH message ([MS-TDS] 2.2.6.7).
 **Fields:**
 - `text: String` - `SQLText`, decoded from UCS-2.
 - `transaction_descriptor: u64` - `TransactionDescriptor` of the Transaction Descriptor header ([MS-TDS] 2.2.5.3.1);
+- `reset: crate::ResetConnection` - RESETCONNECTION or RESETCONNECTIONSKIPTRAN from the first packet's status
 
 **Traits:** Eq
 
@@ -214,7 +248,7 @@ Packet type, first byte of the header ([MS-TDS] 2.2.3.1.1 Type).
 - `fn from_u8(byte: u8) -> Self` - Maps the header byte to a packet type.
 - `fn to_u8(self: Self) -> u8` - Header byte of this packet type.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -267,15 +301,16 @@ Decoded RPC message ([MS-TDS] 2.2.6.6).
 - `options: u16` - `OptionFlags` (fWithRecomp, fNoMetaData, fReuseMetaData).
 - `params: Vec<RpcParam>` - `ParameterData` entries, in order.
 - `transaction_descriptor: u64` - `TransactionDescriptor` of the ALL_HEADERS block ([MS-TDS] 2.2.5.3.1); 0 when absent.
+- `reset: crate::ResetConnection` - RESETCONNECTION or RESETCONNECTIONSKIPTRAN from the first packet's status
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Rpc) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Rpc`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Rpc) -> bool`
 
 
 
@@ -294,12 +329,12 @@ One RPC parameter ([MS-TDS] 2.2.6.6, ParameterData).
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &RpcParam) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> RpcParam`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &RpcParam) -> bool`
 
 
 
@@ -322,12 +357,12 @@ Target of an RPC: a procedure name or a well-known `ProcID`
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &RpcProc) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> RpcProc`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &RpcProc) -> bool`
 
 
 ## Module `stream`
@@ -414,12 +449,12 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TmRequest) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TmRequest`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TmRequest) -> bool`
 
 
 ## Module `tokens`
@@ -437,18 +472,18 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 - `identity: bool` - `fIdentity`.
 - `computed: bool` - `fComputed`.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ColumnFlags) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> ColumnFlags`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> ColumnFlags`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnFlags) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnFlags`
 
 
 
@@ -467,12 +502,12 @@ One column of a COLMETADATA ([MS-TDS] 2.2.7, token COLMETADATA, ColumnData).
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
 
 
 
@@ -493,6 +528,10 @@ The spec names (`DONE_MORE`…) live only in the comments; combine with `|`.
 
 **Trait Implementations:**
 
+- **BitOrAssign**
+  - `fn bitor_assign(self: & mut Self, rhs: Self)`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **BitOr**
   - `fn bitor(self: Self, rhs: Self) -> Self`
 - **PartialEq**
@@ -501,10 +540,6 @@ The spec names (`DONE_MORE`…) live only in the comments; combine with `|`.
   - `fn clone(self: &Self) -> DoneStatus`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **BitOrAssign**
-  - `fn bitor_assign(self: & mut Self, rhs: Self)`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -550,12 +585,12 @@ One acknowledged feature of a FEATUREEXTACK ([MS-TDS] 2.2.7, token FEATUREEXTACK
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &FeatureAck) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> FeatureAck`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &FeatureAck) -> bool`
 
 
 
@@ -583,9 +618,9 @@ the presence of NULLs.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Token) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Token`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Token) -> bool`

@@ -83,6 +83,7 @@ The two index statements are routed from the same `Ddl` match to `ddl_index.rs`:
 - [`operator`](#module-operator)
 - [`ops`](#module-ops)
 - [`ops::limit`](#module-opslimit)
+- [`ops::nl_join`](#module-opsnl_join)
 - [`row`](#module-row)
 - [`statement`](#module-statement)
 - [`txn_exec`](#module-txn_exec)
@@ -177,6 +178,7 @@ and a context built without a token carries it.
 
 - `fn new() -> Self` - A token that is not raised yet.
 - `fn never() -> Self` - A token that cannot be raised: [`CancelToken::cancel`] does nothing on it and
+- `fn from_shared(flag: Arc<AtomicBool>) -> Self` - A token backed by a caller-provided flag, so that [`CancelHandle`] and
 - `fn cancel(self: &Self)` - Raises the flag: the running statement stops at its next read of the token.
 - `fn is_cancelled(self: &Self) -> bool` - `true` once [`CancelToken::cancel`] was called on this token or on a clone of it.
 
@@ -213,16 +215,16 @@ order of the calls is part of what a test reads on this sink
 
 **Trait Implementations:**
 
-- **RowSink**
-  - `fn columns(self: & mut Self, schema: &OutputSchema) -> SqlResult<()>`
-  - `fn row(self: & mut Self, row: &[Value]) -> SqlResult<()>`
-  - `fn info(self: & mut Self, message: &InfoMessage) -> SqlResult<()>`
 - **Default**
   - `fn default() -> CollectSink`
 - **Clone**
   - `fn clone(self: &Self) -> CollectSink`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **RowSink**
+  - `fn columns(self: & mut Self, schema: &OutputSchema) -> SqlResult<()>`
+  - `fn row(self: & mut Self, row: &[Value]) -> SqlResult<()>`
+  - `fn info(self: & mut Self, message: &InfoMessage) -> SqlResult<()>`
 
 
 
@@ -286,6 +288,8 @@ cannot be raised. It is what a `SELECT` without `FROM` needs.
 - `fn with_cancel(self: Self, cancel: &'a CancelToken) -> Self` - The same context, plus the token the caller raises to stop the statement.
 - `fn with_session(self: Self, session: &'a  mut ExecSession) -> Self` - The same context, plus the session state the statement writes.
 - `fn cancelled(self: &Self) -> bool` - Whether the caller raised the token: the driving loop and the operators that
+- `fn push_outer(self: & mut Self, row: Row)` - Pushes a row onto the outer-row stack for correlated joins: the row is visible
+- `fn pop_outer(self: & mut Self) -> Option<Row>` - Pops the outer row that [`ExecContext::push_outer`] pushed. The caller must match
 - `fn emit_info(self: & mut Self, message: InfoMessage)` - Queues an informational message for the sink. An operator has no sink of its own;
 - `fn session(self: & mut Self) -> SqlResult<& mut ExecSession>` - The session state, or the internal error 50000 when the caller built a context
 
@@ -397,6 +401,36 @@ messages were queued (`context::tests::infos_are_queued_in_order`).
 
 ```rust
 fn emit_info(self: & mut Self, message: InfoMessage)
+```
+
+
+
+### `context::ExecContext::pop_outer`
+
+*Function*
+
+Pops the outer row that [`ExecContext::push_outer`] pushed. The caller must match
+each push with one pop; the row is returned so that the caller does not need to
+clone it to keep it.
+
+```rust
+fn pop_outer(self: & mut Self) -> Option<Row>
+```
+
+
+
+### `context::ExecContext::push_outer`
+
+*Function*
+
+Pushes a row onto the outer-row stack for correlated joins: the row is visible
+through [`eval_expr`](crate::expr::eval_expr) for any `ColumnRef` whose index is
+within it.
+
+Popped by [`ExecContext::pop_outer`].
+
+```rust
+fn push_outer(self: & mut Self, row: Row)
 ```
 
 
@@ -667,6 +701,23 @@ The errors of the row count, 127, 1060 and the two shapes still answered as the
 internal error 50000, are listed in `plan.rs`.
 
 
+
+### Module: nl_join
+
+`NestedLoopJoin`: runs `INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS` and correlated seek.
+
+For each row of the outer input, the inner input is **reopened** and walked
+(`CROSS`, `INNER`, `LEFT`), or the inner is **materialised** once at `open`
+(`RIGHT`, `FULL`). A materialised inner is bounded by the size of the input — no
+spill-to-disk in V1.
+
+## Correlated seek
+
+When the inner sub-tree is an [`IndexSeek`](crate::ops::seek::IndexSeek) whose bounds
+reference the outer row, the join pushes the outer row into the context before opening
+the inner, so that `eval_expr` resolves the column references against it.
+
+
 ## Module `ops::limit`
 
 ### `ops::limit::Limit`
@@ -692,6 +743,59 @@ Public so that a test can put an operator of its own under it
   - `fn next(self: & mut Self, ctx: & mut ExecContext<'a>) -> SqlResult<Option<Row>>`
   - `fn close(self: & mut Self)`
   - `fn schema(self: &Self) -> &OutputSchema`
+
+
+## Module `ops::nl_join`
+
+### `ops::nl_join::NestedLoopJoin`
+
+*Struct*
+
+Runs a nested-loop join of any supported kind.
+
+**Generic Parameters:**
+- 'a
+
+**Fields:**
+- `outer: Box<dyn Operator>` - The outer (left) operator.
+- `inner_plan: vauban_planner::PhysicalPlan` - The physical plan of the inner (right) side, rebuilt for each outer row in
+- `kind: vauban_planner::PhysicalJoinKind` - The join kind.
+- `on: Option<vauban_binder::BoundExpr>` - The join predicate, `None` for a cross join.
+- `schema: vauban_binder::OutputSchema` - The schema of the output rows (outer columns then inner columns).
+- `outer_width: usize` - The number of columns of the outer side.
+- `inner_width: usize` - The number of columns of the inner side.
+- `phase: Phase<'a>` - Where the join stands between two `next()` calls.
+- `inner_rows: Vec<crate::row::Row>` - Materialised inner rows for RIGHT / FULL.
+- `matched: Vec<bool>` - Whether each inner row had at least one match.
+- `unmatched_outer: Vec<crate::row::Row>` - Unmatched outer rows saved for the FULL leftover phase.
+- `rows_since_cancel: u64` - How many outer rows were pulled since the last cancellation check.
+
+**Trait Implementations:**
+
+- **Operator**
+  - `fn open(self: & mut Self, ctx: & mut ExecContext<'a>) -> SqlResult<()>`
+  - `fn next(self: & mut Self, ctx: & mut ExecContext<'a>) -> SqlResult<Option<Row>>`
+  - `fn close(self: & mut Self)`
+  - `fn schema(self: &Self) -> &OutputSchema`
+
+
+
+### `ops::nl_join::Phase`
+
+*Enum*
+
+Where the join stands between two `next()` calls.
+
+**Generic Parameters:**
+- 'a
+
+**Variants:**
+- `Done` - Not opened, or exhausted: `next` answers `None`.
+- `NeedOuter` - Waiting for the next outer row.
+- `Scanning{ inner: Box<dyn Operator>, outer_row: crate::row::Row, had_match: bool }` - Walking the inner rows of the current outer row (`INNER`, `CROSS`, `LEFT`).
+- `ScanningMaterialised{ outer_row: crate::row::Row, pos: usize, had_match: bool }` - Walking the materialised inner rows for the current outer row (`RIGHT`, `FULL`).
+- `EmitUnmatchedOuter{ pos: usize }` - Emitting unmatched outer rows (used in FULL JOIN).
+- `EmitUnmatchedInner{ pos: usize }` - Emitting unmatched inner rows (RIGHT, FULL).
 
 
 ## Module `row`
