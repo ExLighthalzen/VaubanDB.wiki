@@ -312,6 +312,7 @@ Isolation level and lock timeout are the session-wide defaults set by
 
 **Fields:**
 - `variables: std::collections::HashMap<String, vauban_types::Value>` - The declared variables, keyed by name with the `@`.
+- `variable_types: std::collections::HashMap<String, vauban_types::TypeInfo>` - The declared type of each variable, keyed by name with the `@`. `DECLARE` writes
 - `rowcount: i64` - `@@ROWCOUNT`: what the previous statement produced or changed.
 - `trancount: i32` - `@@TRANCOUNT`: how many `BEGIN TRANSACTION` are open.
 - `txn: Option<vauban_txn::TxnHandle>` - The transaction the session keeps open across statements, `None` in autocommit.
@@ -824,10 +825,10 @@ error that ends the batch, not the statement alone.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ExecOutcome`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ExecOutcome`
 
 
 

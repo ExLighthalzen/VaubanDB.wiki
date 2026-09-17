@@ -18,6 +18,7 @@ crates are synchronous and run on the blocking pool.
 | `cancel.rs` | ATTENTION handling |
 | `eval_context.rs` | `EvalContext` of the session for `sysfn` |
 | `txn_request.rs` | TRANSACTION_MANAGER requests |
+| `txn_session.rs` | the session transaction: opening, holding across batches, closing, descriptor |
 
 ## Contents
 
@@ -141,6 +142,11 @@ The state and the execution of one connection after its login.
 - `fn cancel_handle(self: &Self) -> CancelHandle` - A handle that cancels the running request (ATTENTION).
 - `fn run_batch(self: & mut Self, text: &str, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs a SQL batch ([MS-TDS] 2.2.6.7): one DONE per statement, in order, `more` set on
 - `fn run_rpc(self: & mut Self, rpc: &Rpc, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs an RPC ([MS-TDS] 2.2.6.6). Same contract as [`run_batch`](Self::run_batch).
+
+**Trait Implementations:**
+
+- **Drop**
+  - `fn drop(self: & mut Self)` - Rolls back a transaction the connection left open. The full release (locks given
 
 
 
@@ -452,14 +458,14 @@ Order of the day, month and year parts when a string is converted to a date.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> DateFormat`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> DateFormat`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DateFormat) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> DateFormat`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -636,7 +642,7 @@ last `done()`, 0 otherwise.
 Per-connection state, built by `server.rs` once the login is accepted:
 `SessionState::new(spid)` then the fields of the LOGIN7.
 
-Not held here yet: the current storage transaction and the batch variables.
+Not held here yet: the batch variables.
 
 **Fields:**
 - `spid: i16` - `@@SPID`, also written in every packet header ([MS-TDS] 2.2.3.1.4).
@@ -649,7 +655,7 @@ Not held here yet: the current storage transaction and the batch variables.
 - `isolation: crate::set_options::IsolationLevel` - `SET TRANSACTION ISOLATION LEVEL`, `READ COMMITTED` by default.
 - `rowcount: i64` - `@@ROWCOUNT`: rows produced or affected by the **previous** statement of the
 - `last_error: u32` - `@@ERROR`: number of the error the last statement raised, `0` when it succeeded.
-- `trancount: i32` - `@@TRANCOUNT`: number of transactions accepted through TRANSACTION_MANAGER. It
+- `trancount: i32` - `@@TRANCOUNT`: how many `BEGIN TRANSACTION` are open. Kept in step with
 - `transaction_descriptor: u64` - Opaque descriptor handed to the client for its current transaction, or `0` when
 - `version_banner: String` - `@@VERSION` for this instance.
 - `edition: String` - `SERVERPROPERTY('Edition')` for this instance.

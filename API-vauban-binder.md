@@ -63,6 +63,7 @@ the AST, which the parser made iterative. What is bounded here is the descent of
 - [`bound::LogicalPlan`](#methods-of-boundlogicalplan)
 - [`context`](#module-context)
 - [`context::BindContext`](#methods-of-contextbindcontext)
+- [`execute`](#module-execute)
 - [`statement`](#module-statement)
 - [`variables`](#module-variables)
 - [`variables::BatchVariables`](#methods-of-variablesbatchvariables)
@@ -121,10 +122,10 @@ One `@x <type> [= e]` of a `DECLARE`, bound.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundDeclaration`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundDeclaration`
 
 
 
@@ -145,10 +146,10 @@ A bound expression: what it is, what type it has, and where it was written.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExpr`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -187,10 +188,10 @@ conversion is materialised as a [`BoundExprKind::Convert`] node.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExprKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExprKind`
 
 
 
@@ -242,6 +243,7 @@ compilation of the consumers of the workspace.
 - `Continue` - `CONTINUE`..
 - `Return(Option<BoundExpr>)` - `RETURN [e]`, the expression being `None` for a bare `RETURN`..
 - `Print(BoundExpr)` - `PRINT e`..
+- `Execute(crate::execute::BoundExecute)` - `EXECUTE`: a procedure call or a text, with its arguments.
 - `Transaction(TxnStatement)` - `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVE TRANSACTION`..
 
 **Trait Implementations:**
@@ -399,10 +401,10 @@ second, a `Values` of one empty row for the third.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> InsertPlan`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> InsertPlan`
 
 
 
@@ -424,18 +426,18 @@ into another shape without the plan saying `Right`.
 - `Full` - Keeps the unpaired rows of both inputs too, padded with `NULL` on the other side.
 - `Cross` - Pairs each row of the left input with each row of the right: `CROSS JOIN`, and the
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> JoinKind`
 - **PartialEq**
   - `fn eq(self: &Self, other: &JoinKind) -> bool`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Clone**
-  - `fn clone(self: &Self) -> JoinKind`
 
 
 
@@ -468,7 +470,7 @@ reads the words into this struct and raises 1047 and 1065.
 - `fn locks_the_table(self: &Self) -> bool` - Whether the hints ask for a lock on the whole table: `TABLOCK` or `TABLOCKX`.
 - `fn locks_exclusively(self: &Self) -> bool` - Whether the hints ask for an exclusive lock: `XLOCK` or `TABLOCKX`.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -495,7 +497,7 @@ A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
 - `And` - `AND`
 - `Or` - `OR`
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -539,10 +541,10 @@ belongs to the `executor`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> LogicalPlan`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> LogicalPlan`
 
 
 
@@ -576,10 +578,10 @@ The columns a plan node produces, in order.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> OutputSchema`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> OutputSchema`
 
 
 
@@ -598,14 +600,14 @@ Which set operator a [`LogicalPlan::SetOp`] applies..
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SetOpKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SetOpKind`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SetOpKind) -> bool`
 
 
 
@@ -666,10 +668,10 @@ An `UPDATE`, bound.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> UpdatePlan`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> UpdatePlan`
 
 
 ## Methods of `bound::BoundExpr`
@@ -775,6 +777,10 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NoVariables) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> NoVariables`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **VariableScope**
@@ -783,10 +789,6 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> NoVariables`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &NoVariables) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> NoVariables`
 
 
 
@@ -825,14 +827,14 @@ What a resolved name turned out to be.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTableKind`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -857,6 +859,8 @@ booleans, hence `Copy` and a field of [`BindContext`] by value.
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> Self`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SessionOptions) -> bool`
 - **Clone**
@@ -865,8 +869,6 @@ booleans, hence `Copy` and a field of [`BindContext`] by value.
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> Self`
 
 
 
@@ -881,16 +883,16 @@ The classification needed before interpreting arguments attached to a table name
 - `TableValuedFunction` - A table-valued function whose arguments are expressions, not hints.
 - `Unknown` - No classification is available; the arguments are read as a table hint.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableReferenceKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableReferenceKind`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -923,6 +925,68 @@ connection state instead.
 ```rust
 fn scalar(text: &'a str, options: SessionOptions) -> Self
 ```
+
+
+## Module `execute`
+
+### `execute::BoundExecArg`
+
+*Struct*
+
+One argument of an `EXECUTE`.
+
+**Fields:**
+- `name: Option<String>` - The parameter name, `@` included, for a named argument; `None` for a positional one.
+- `value: Option<crate::bound::BoundExprKind>` - The value: a bound constant or variable, or `None` for `DEFAULT`, which keeps no
+- `output: bool` - `OUTPUT` was written.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecArg`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `execute::BoundExecTarget`
+
+*Enum*
+
+What an `EXECUTE` runs.
+
+**Variants:**
+- `Procedure{ name: String, raw: vauban_parser::ObjectName }` - A stored procedure, by name. `name` is normalised and **not** resolved: the session
+- `ProcedureVariable(crate::bound::BoundExpr)` - A stored procedure whose name is read from a variable, `EXEC @t`: the session
+- `Dynamic(crate::bound::BoundExpr)` - T-SQL text built by the statement: `EXEC('…')`, `EXEC(@t)` and `EXEC('a' + @b')`.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecTarget`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `execute::BoundExecute`
+
+*Struct*
+
+An `EXECUTE`, bound.
+
+**Fields:**
+- `target: BoundExecTarget` - What is run.
+- `args: Vec<BoundExecArg>` - The arguments, in the order they were written.
+- `return_into: Option<String>` - The `@rc =` variable receiving the return status, `None` when the form was not
+- `line: u32` - Line of the statement.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecute`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `statement`
@@ -981,14 +1045,14 @@ statement is being bound.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BatchVariables`
 - **VariableScope**
   - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
 - **Default**
   - `fn default() -> BatchVariables`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Methods of `variables::BatchVariables`

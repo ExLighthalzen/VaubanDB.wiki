@@ -269,8 +269,6 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> PhysicalJoinKind`
 - **Debug**
@@ -279,6 +277,8 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
   - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
 
 
 
@@ -295,8 +295,8 @@ which is why the whole list is declared here and the enum is not `#[non_exhausti
 **Variants:**
 - `OneRow` - One row, zero column: the source of a `SELECT` without `FROM`.
 - `Values{ rows: Vec<Vec<vauban_binder::BoundExpr>>, schema: vauban_binder::OutputSchema }` - Constant rows.
-- `TableScan{ table: vauban_catalog::TableId, columns: Vec<vauban_binder::ColumnBinding>, alias: String, schema: vauban_binder::OutputSchema }` - Reads the rows of one table, in the order `storage` hands them out.
-- `IndexSeek{ index: vauban_storage::IndexId, range: KeyRangeExpr, columns: Vec<vauban_binder::ColumnBinding>, direction: vauban_storage::Direction, schema: vauban_binder::OutputSchema }` - Reads the rows an index serves for a range of keys.
+- `TableScan{ table: vauban_catalog::TableId, columns: Vec<vauban_binder::ColumnBinding>, alias: String, schema: vauban_binder::OutputSchema, hints: vauban_binder::LockHints }` - Reads the rows of one table, in the order `storage` hands them out.
+- `IndexSeek{ index: vauban_storage::IndexId, range: KeyRangeExpr, columns: Vec<vauban_binder::ColumnBinding>, direction: vauban_storage::Direction, schema: vauban_binder::OutputSchema, hints: vauban_binder::LockHints }` - Reads the rows an index serves for a range of keys.
 - `Filter{ input: Box<PhysicalPlan>, predicate: vauban_binder::BoundExpr }` - Keeps the rows of `input` for which `predicate` is true.
 - `Project{ input: Box<PhysicalPlan>, exprs: Vec<vauban_binder::BoundProjection>, schema: vauban_binder::OutputSchema }` - Computes a new row from each row of `input`.
 - `Top{ input: Box<PhysicalPlan>, top: vauban_binder::BoundTop }` - `TOP n [PERCENT] [WITH TIES]` over `input`, without a sort of its own.
@@ -453,12 +453,12 @@ let _ = ctx.catalog.indexes_of(TableId(1));
 
 **Trait Implementations:**
 
-- **PlanCatalog**
-  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
 - **Default**
   - `fn default() -> FakeCatalog`
 - **Clone**
   - `fn clone(self: &Self) -> FakeCatalog`
+- **PlanCatalog**
+  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 

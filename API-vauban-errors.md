@@ -202,6 +202,18 @@ their tests.
 - `fn database_not_found(name: &str) -> Self` - Error 911, severity 16, state 1: `USE <name>` names a
 - `fn cannot_open_database(db: &str) -> Self` - Error 4060, severity 11, state 1: the database
 - `fn procedure_not_found(name: &str) -> Self` - Error 2812, severity 16, state 62: `EXEC` or an RPC names a stored procedure that
+- `fn procedure_expects_parameter(procedure: &str, parameter: &str) -> Self` - Error 201, severity 16, state 10: `EXEC` or an RPC calls `procedure` without the
+- `fn too_many_arguments(procedure: &str) -> Self` - Error 8144, severity 16, state 2: the call gives more arguments than the procedure
+- `fn not_a_parameter(parameter: &str, procedure: &str) -> Self` - Error 8145, severity 16, state 1: `parameter` is not a parameter of `procedure`.
+- `fn no_parameter_but_arguments(procedure: &str) -> Self` - Error 8146, severity 16, state 1: a procedure that declares no parameter was called
+- `fn positional_after_named(position: i64) -> Self` - Error 119, severity 15, state 1: a positional argument follows a named one, at
+- `fn output_on_a_constant() -> Self` - Error 179, severity 15, state 1: `OUTPUT` was written on a constant.
+- `fn procedure_expects_type(parameter: &str, ty: &str) -> Self` - Error 214, severity 16, state 2: `procedure` was passed `parameter`, whose type is not
+- `fn parameter_not_supplied(query: &str, parameter: &str) -> Self` - Error 8178, severity 16, state 1: the parameter list of `sp_executesql` declares
+- `fn prepared_statement_not_found(handle: i64) -> Self` - Error 8179, severity 16, state 4: `handle` names no prepared statement of this session.
+- `fn statement_could_not_be_prepared() -> Self` - Error 8180, severity 16, state 1: the statement given to `sp_prepare` or
+- `fn object_missing_in_database(object: &str, database: &str) -> Self` - Error 15009, severity 16, state 1: `object` does not exist in `database`.
+- `fn help_database_not_found(database: &str) -> Self` - Error 15010, severity 16, state 1: `sp_helpdb` names a database that does not exist.
 - `fn conversion_failed(from: &str, value: &str, to: &str) -> Self` - Error 245, severity 16, state 1: an implicit or
 - `fn error_converting_data_type(from: &str, to: &str) -> Self` - Error 8114, severity 16 (`SELECT CAST('abc' AS bigint);`): a conversion between two
 - `fn conversion_failed_datetime() -> Self` - Error 241, severity 16, state 1: a character string
