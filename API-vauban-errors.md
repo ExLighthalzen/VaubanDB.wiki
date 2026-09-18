@@ -336,6 +336,8 @@ their tests.
 - `fn identity_insert_requires_column_list(table: &str) -> Self` - Error 8101, severity 16, state 1 (`INSERT INTO dbo.ident VALUES (5, 1);` on a table
 - `fn cannot_update_identity_column(column: &str) -> Self` - Error 8102, severity 16, state 1 (`UPDATE dbo.ident SET id = 2;` where `id` is an
 - `fn identity_insert_already_on(database: &str, schema: &str, table: &str, refused: &str) -> Self` - Error 8107, severity 16, state 1
+- `fn identity_insert_table_has_no_identity(name: &str) -> Self` - Error 8106, severity 16, state 1 (`SET IDENTITY_INSERT dbo.plain ON` on a table
+- `fn cannot_find_object_for_identity_insert(name: &str) -> Self` - Error 1088, severity 16, state 11 (`SET IDENTITY_INSERT dbo.nosuch ON` when the
 - `fn cannot_update_computed_column(column: &str) -> Self` - Error 271, severity 16, state 1 (`UPDATE dbo.tc SET c = 1;` where `c` is a computed
 - `fn column_invalid_in_having(table: &str, column: &str) -> Self` - Error 8121, severity 16, state 1
 - `fn column_count_does_not_match_table() -> Self` - Error 213, severity 16, state 1 (`INSERT INTO dbo.t2 VALUES (1);` on a two-column

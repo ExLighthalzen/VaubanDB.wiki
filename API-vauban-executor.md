@@ -289,7 +289,7 @@ cannot be raised. It is what a `SELECT` without `FROM` needs.
 - `fn with_cancel(self: Self, cancel: &'a CancelToken) -> Self` - The same context, plus the token the caller raises to stop the statement.
 - `fn with_session(self: Self, session: &'a  mut ExecSession) -> Self` - The same context, plus the session state the statement writes.
 - `fn cancelled(self: &Self) -> bool` - Whether the caller raised the token: the driving loop and the operators that
-- `fn push_outer(self: & mut Self, row: Row)` - Pushes a row onto the outer-row stack for correlated joins: the row is visible
+- `fn push_outer(self: & mut Self, row: Row, bindings: Vec<ColumnBinding>)` - Pushes a row onto the outer-row stack for correlated joins: the row is visible
 - `fn pop_outer(self: & mut Self) -> Option<Row>` - Pops the outer row that [`ExecContext::push_outer`] pushed. The caller must match
 - `fn emit_info(self: & mut Self, message: InfoMessage)` - Queues an informational message for the sink. An operator has no sink of its own;
 - `fn session(self: & mut Self) -> SqlResult<& mut ExecSession>` - The session state, or the internal error 50000 when the caller built a context
@@ -428,13 +428,13 @@ fn pop_outer(self: & mut Self) -> Option<Row>
 *Function*
 
 Pushes a row onto the outer-row stack for correlated joins: the row is visible
-through [`eval_expr`](crate::expr::eval_expr) for any `ColumnRef` whose index is
-within it.
+through [`eval_expr`](crate::expr::eval_expr) for any `ColumnRef` whose
+[`ColumnId`](vauban_catalog::ColumnId) appears in `bindings`.
 
 Popped by [`ExecContext::pop_outer`].
 
 ```rust
-fn push_outer(self: & mut Self, row: Row)
+fn push_outer(self: & mut Self, row: Row, bindings: Vec<ColumnBinding>)
 ```
 
 
@@ -773,6 +773,7 @@ Runs a nested-loop join of any supported kind.
 - `matched: Vec<bool>` - Whether each inner row had at least one match.
 - `unmatched_outer: Vec<crate::row::Row>` - Unmatched outer rows saved for the FULL leftover phase.
 - `rows_since_cancel: u64` - How many outer rows were pulled since the last cancellation check.
+- `outer_bindings: Vec<vauban_binder::ColumnBinding>` - Scan bindings of the outer side, passed to [`ExecContext::push_outer`].
 
 **Trait Implementations:**
 
@@ -796,7 +797,7 @@ Where the join stands between two `next()` calls.
 **Variants:**
 - `Done` - Not opened, or exhausted: `next` answers `None`.
 - `NeedOuter` - Waiting for the next outer row.
-- `Scanning{ inner: Box<dyn Operator>, outer_row: crate::row::Row, had_match: bool }` - Walking the inner rows of the current outer row (`INNER`, `CROSS`, `LEFT`).
+- `Scanning{ inner: Box<dyn Operator>, outer_row: crate::row::Row, had_match: bool, inner_correlation: bool }` - Walking the inner rows of the current outer row (`INNER`, `CROSS`, `LEFT`).
 - `ScanningMaterialised{ outer_row: crate::row::Row, pos: usize, had_match: bool }` - Walking the materialised inner rows for the current outer row (`RIGHT`, `FULL`).
 - `EmitUnmatchedOuter{ pos: usize }` - Emitting unmatched outer rows (used in FULL JOIN).
 - `EmitUnmatchedInner{ pos: usize }` - Emitting unmatched inner rows (RIGHT, FULL).

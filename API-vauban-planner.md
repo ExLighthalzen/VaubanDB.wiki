@@ -118,10 +118,10 @@ Meant for a caller that has no catalogue yet, and the one the tests of
 
 - **Clone**
   - `fn clone(self: &Self) -> NoIndexes`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PlanCatalog**
   - `fn indexes_of(self: &Self, _table: TableId) -> Vec<(IndexId, IndexShape)>` - Answers the empty vector for any table.
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> NoIndexes`
 
@@ -281,7 +281,7 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
 - `Semi` - Keeps one copy of each left row that has at least one match on the right.
 - `AntiSemi` - Keeps the left rows that have no match on the right.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -289,12 +289,12 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
   - `fn clone(self: &Self) -> PhysicalJoinKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **From**
-  - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
+- **From**
+  - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
 
 
 
@@ -341,6 +341,26 @@ which is why the whole list is declared here and the enum is not `#[non_exhausti
 
 
 
+### `physical::PhysicalSelectInto`
+
+*Struct*
+
+A `SELECT … INTO`, planned.
+
+**Fields:**
+- `def: vauban_catalog::TableDef` - The table to create.
+- `source: PhysicalPlan` - The rows to write into it.
+- `spool: bool` - True when the source must be read entirely before the first row is written.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> PhysicalSelectInto`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
 ### `physical::PhysicalStatement`
 
 *Enum*
@@ -360,6 +380,7 @@ choose for them, and `plan.rs` moves them across.
 - `Ddl(vauban_binder::DdlStatement)` - A DDL statement, carried across from the bound statement.
 - `Use{ database: String }` - `USE <database>`, carried across from the bound statement.
 - `Insert(PhysicalInsert)` - `INSERT`. Not produced yet.
+- `SelectInto(PhysicalSelectInto)` - `SELECT … INTO`.
 - `Update(PhysicalUpdate)` - `UPDATE`. Not produced yet.
 - `Delete(PhysicalDelete)` - `DELETE`. Not produced yet.
 - `SetVariable{ name: String, value: vauban_binder::BoundExpr }` - `SET @x = e`, the assignment of one variable.
@@ -473,10 +494,10 @@ let _ = ctx.catalog.indexes_of(TableId(1));
   - `fn default() -> FakeCatalog`
 - **Clone**
   - `fn clone(self: &Self) -> FakeCatalog`
-- **PlanCatalog**
-  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PlanCatalog**
+  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
 
 
 ## Methods of `testing::FakeCatalog`

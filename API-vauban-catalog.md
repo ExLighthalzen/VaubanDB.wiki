@@ -61,6 +61,11 @@ in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be p
 
 **Methods:**
 
+- `fn referencing_foreign_keys(self: &Self, table: ObjectId) -> SqlResult<Vec<ReferencingForeignKey>>` - The foreign keys that point at `table`, by increasing child [`ObjectId`].
+- `fn constraints_of(self: &Self, table: ObjectId) -> SqlResult<Vec<ObjectMeta>>` - The constraint objects of `table` — its `FOREIGN KEY`, `CHECK` and `DEFAULT` — by
+- `fn resolve_constraint(self: &Self, database: DbId, schema: &str, name: &str) -> SqlResult<Option<ObjectMeta>>` - The constraint of the database `database` written `schema.name`, `None` when the name
+- `fn bump_identity_after_explicit(self: &Self, txn: &TxnHandle, table: ObjectId, explicit: i64) -> SqlResult<()>` - Raises the identity counter after an explicit value was written under
+- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
 - `fn bootstrap(storage: Arc<dyn Storage>, txn: Arc<TransactionManager>) -> Result<Self, InternalError>` - Opens the catalogue of `storage`, creating the system databases, their schemas and
 - `fn snapshot(self: &Self, txn: &TxnHandle) -> CatalogSnapshot` - The catalogue as `txn` sees it: the rows its snapshot makes visible.
 - `fn create_database(self: &Self, txn: &TxnHandle, name: &str, collation: Option<Collation>) -> SqlResult<DbId>` - Creates a database named `name`, with `collation` or the collation of the instance.
@@ -72,10 +77,7 @@ in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be p
 - `fn drop_index(self: &Self, txn: &TxnHandle, index_id: IndexId) -> SqlResult<()>` - Drops the index of identifier `index`.
 - `fn next_identity(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<Decimal>` - Hands out the next `IDENTITY` value of `table`.
 - `fn identity_current(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<Option<Decimal>>` - Reads the last identity value generated for `table_id`, for `IDENT_CURRENT`.
-- `fn referencing_foreign_keys(self: &Self, table: ObjectId) -> SqlResult<Vec<ReferencingForeignKey>>` - The foreign keys that point at `table`, by increasing child [`ObjectId`].
-- `fn constraints_of(self: &Self, table: ObjectId) -> SqlResult<Vec<ObjectMeta>>` - The constraint objects of `table` — its `FOREIGN KEY`, `CHECK` and `DEFAULT` — by
-- `fn resolve_constraint(self: &Self, database: DbId, schema: &str, name: &str) -> SqlResult<Option<ObjectMeta>>` - The constraint of the database `database` written `schema.name`, `None` when the name
-- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
+- `fn reset_identity_for_truncate(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<()>` - Clears the identity counter of `table_id` so the next [`Self::next_identity`] starts
 
 
 ## Methods of `catalog::Catalog`
@@ -149,6 +151,28 @@ taken, among others.
 
 ```rust
 fn create_table(self: &Self, txn: &TxnHandle, def: &TableDef) -> SqlResult<TableMeta>
+```
+
+
+
+### `catalog::Catalog::next_identity`
+
+*Function*
+
+Hands out the next `IDENTITY` value of `table`.
+
+Outside the transaction, as in SQL Server: a rolled-back `INSERT` leaves its value
+consumed. How `identity.rs` does it, and what it does not cover: the module
+documentation of that file.
+
+## Errors
+
+The errors of `identity.rs`: an internal bug for a table this catalogue does not
+hold, or holds without an `IDENTITY` column; the error of a `storage` or `txn` call
+otherwise.
+
+```rust
+fn next_identity(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<Decimal>
 ```
 
 
@@ -260,12 +284,12 @@ One variant per call: a statement that lists several changes is split by the bin
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &AlterTable) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> AlterTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &AlterTable) -> bool`
 
 
 
@@ -290,12 +314,12 @@ one holds a resolved [`TypeInfo`].
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ColumnDef) -> bool`
 
 
 
@@ -319,12 +343,12 @@ generates one, and the code that creates the constraint decides the generated te
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ConstraintDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ConstraintDef) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ConstraintDef`
 
 
 
@@ -345,12 +369,12 @@ The index [`Catalog::create_index`](crate::Catalog::create_index) is asked to cr
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexDef) -> bool`
 
 
 
@@ -371,12 +395,12 @@ columns of the table.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SortedColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SortedColumn`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -395,12 +419,12 @@ The table [`Catalog::create_table`](crate::Catalog::create_table) is asked to cr
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableDef) -> bool`
 
 
 ## Module `ids`
@@ -421,6 +445,12 @@ the row, which is why [`ColumnMeta`](crate::ColumnMeta) carries `ordinal` as wel
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &ColumnId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnId) -> bool`
 - **Clone**
@@ -429,12 +459,6 @@ the row, which is why [`ColumnMeta`](crate::ColumnMeta) carries `ordinal` as wel
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ColumnId(7)` gives `7`).
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Ord**
-  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
-- **PartialOrd**
-  - `fn partial_cmp(self: &Self, other: &ColumnId) -> $crate::option::Option<$crate::cmp::Ordering>`
 
 
 
@@ -452,10 +476,14 @@ in this crate assigns one yet.
 
 **Tuple Struct**: `(i32)`
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
 - **Clone**
   - `fn clone(self: &Self) -> ObjectId`
 - **Debug**
@@ -466,10 +494,6 @@ in this crate assigns one yet.
   - `fn partial_cmp(self: &Self, other: &ObjectId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectId) -> bool`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Ord**
-  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
 
 
 ## Module `meta`
@@ -527,12 +551,12 @@ answering `OBJECT_NAME` for a table as for a constraint. The `FOREIGN KEY`, `CHE
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ConstraintMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 
 
 
@@ -553,12 +577,12 @@ A database, as `sys.databases` publishes it.
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> DatabaseMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DatabaseMeta) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> DatabaseMeta`
 
 
 
@@ -606,16 +630,16 @@ a row is a [`Decimal`](vauban_types::Decimal).
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Default**
   - `fn default() -> Self` - `IDENTITY(1, 1)`, the property of a bare `IDENTITY`.
 - **PartialEq**
   - `fn eq(self: &Self, other: &IdentitySpec) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IdentitySpec`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -637,12 +661,12 @@ An index, as `sys.indexes` publishes it.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
 
 
 
@@ -666,14 +690,14 @@ Procedures, functions and triggers are not stored yet.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ObjectKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -728,14 +752,14 @@ resolution in `snapshot.rs`, which uses the collation of the database.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Clone**
-  - `fn clone(self: &Self) -> QualifiedName`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &QualifiedName) -> bool`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Clone**
+  - `fn clone(self: &Self) -> QualifiedName`
 
 
 
@@ -800,12 +824,12 @@ A table, with its columns and its constraints.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableMeta) -> bool`
 
 
 ## Methods of `meta::SnapshotIsolationState`
@@ -852,10 +876,10 @@ slice (unit test `an_empty_snapshot_resolves_nothing`).
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> CatalogSnapshot`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> CatalogSnapshot`
 
 
 ## Methods of `snapshot::CatalogSnapshot`
