@@ -63,6 +63,7 @@ the AST, which the parser made iterative. What is bounded here is the descent of
 - [`bound::LogicalPlan`](#methods-of-boundlogicalplan)
 - [`context`](#module-context)
 - [`context::BindContext`](#methods-of-contextbindcontext)
+- [`context::SessionOptions`](#methods-of-contextsessionoptions)
 - [`execute`](#module-execute)
 - [`statement`](#module-statement)
 - [`variables`](#module-variables)
@@ -231,6 +232,7 @@ compilation of the consumers of the workspace.
 - `Ddl(DdlStatement)` - A DDL statement, checked against the catalogue.
 - `Use{ database: String }` - `USE <database>`: the rest of the batch binds against another database.
 - `Insert(InsertPlan)` - `INSERT`..
+- `SelectInto(SelectIntoPlan)` - `SELECT … INTO`: a table definition deduced from the source plan and the rows that
 - `Update(UpdatePlan)` - `UPDATE`..
 - `Delete(DeletePlan)` - `DELETE`..
 - `SetVariable{ name: String, value: BoundExpr }` - `SET @x = e`, the assignment of one variable..
@@ -248,10 +250,10 @@ compilation of the consumers of the workspace.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundStatement`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -355,6 +357,7 @@ with the others, is decided where the statement runs.
 - `DropIndex{ name: String, table: vauban_catalog::QualifiedName, if_exists: bool }` - `DROP INDEX [IF EXISTS] ix ON t`..
 - `AlterDatabase{ name: String, options: Vec<(String, Option<String>)> }` - `ALTER DATABASE d SET <option>`..
 - `AlterTable{ table: vauban_catalog::QualifiedName, action: vauban_catalog::AlterTable }` - `ALTER TABLE t <action>`..
+- `TruncateTable{ name: vauban_catalog::QualifiedName }` - `TRUNCATE TABLE t`..
 
 **Trait Implementations:**
 
@@ -377,10 +380,10 @@ A `DELETE`, bound.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> DeletePlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -470,7 +473,7 @@ reads the words into this struct and raises 1047 and 1065.
 - `fn locks_the_table(self: &Self) -> bool` - Whether the hints ask for a lock on the whole table: `TABLOCK` or `TABLOCKX`.
 - `fn locks_exclusively(self: &Self) -> bool` - Whether the hints ask for an exclusive lock: `XLOCK` or `TABLOCKX`.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -497,7 +500,7 @@ A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
 - `And` - `AND`
 - `Or` - `OR`
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -585,6 +588,25 @@ The columns a plan node produces, in order.
 
 
 
+### `bound::SelectIntoPlan`
+
+*Struct*
+
+A `SELECT … INTO`, bound.
+
+**Fields:**
+- `def: vauban_catalog::TableDef` - The table to create, with one column per output column of `source`.
+- `source: Box<LogicalPlan>` - The query whose rows populate the new table.
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> SelectIntoPlan`
+
+
+
 ### `bound::SetOpKind`
 
 *Enum*
@@ -600,14 +622,14 @@ Which set operator a [`LogicalPlan::SetOp`] applies..
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> SetOpKind`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SetOpKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SetOpKind`
 
 
 
@@ -648,10 +670,10 @@ The name of a transaction is kept as written and unquoted; SQL Server takes it o
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> TxnStatement`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> TxnStatement`
 
 
 
@@ -761,6 +783,17 @@ hands over in production.
 - `view_definition`: The T-SQL text of the view of identifier `object`, `None` when `object` is not a
 - `identity_column`: The `IDENTITY` column of the table of identifier `object`, `None` for a table
 - `computed_columns`: The computed columns of the table of identifier `object`, empty when it declares
+- `is_referenced_by_foreign_key`: Whether another table holds a `FOREIGN KEY` that references `object`.
+- `index_on_column`: Name of a non-key index on `column` of `table`, when the catalogue knows one
+- `constraint_names_on_table`: Names of constraints on `table` (`alter.rs`).
+- `object_name_taken`: Whether an object named `name` already exists in the current database (`alter.rs`).
+- `primary_key_columns`: Key columns of the `PRIMARY KEY` of `table`, when one is declared (`alter.rs`).
+- `primary_key_constraint_name`: Name of the `PRIMARY KEY` constraint on `table`, when one is declared (`alter.rs`).
+- `foreign_key_constraint_on_column`: Whether the named `FOREIGN KEY` on `table` references `column` (`alter.rs`).
+- `unique_constraint_on_column`: Whether the named `UNIQUE` constraint on `table` includes `column` (`alter.rs`).
+- `unique_key_on`: Whether `table` declares a `UNIQUE` key exactly on `columns`, in order (`alter.rs`).
+- `check_constraint_mentions_column`: Whether the named `CHECK` on `table` mentions `column` (`alter.rs`).
+- `default_constraint_on_column`: Whether the named `DEFAULT` on `table` applies to `column` (`alter.rs`).
 - `classify_table_reference`: Classifies the written name in the current database and default schema.
 
 
@@ -845,8 +878,9 @@ What a resolved name turned out to be.
 The subset of the `SET` options that typing and evaluation depend on.
 
 `session::SetOptions` (the whole state of a connection) derives a value of this type;
-`binder` and `executor` know nothing of the session crate, which depends on them. Five
-booleans, hence `Copy` and a field of [`BindContext`] by value.
+`binder` and `executor` know nothing of the session crate, which depends on them. The
+five booleans plus the table of `SET IDENTITY_INSERT`, a field of [`BindContext`] by
+value.
 
 **Fields:**
 - `ansi_nulls: bool` - `SET ANSI_NULLS`: `= NULL` compares as unknown instead of as `IS NULL`.
@@ -854,11 +888,18 @@ booleans, hence `Copy` and a field of [`BindContext`] by value.
 - `arithabort: bool` - `SET ARITHABORT`: an overflow or a divide by zero ends the batch.
 - `concat_null_yields_null: bool` - `SET CONCAT_NULL_YIELDS_NULL`: `'a' + NULL` is `NULL` instead of `'a'`.
 - `numeric_roundabort: bool` - `SET NUMERIC_ROUNDABORT`: losing precision in a numeric operation raises.
+- `identity_insert: Option<([u8; 128], u8, [u8; 128], u8, [u8; 128], u8)>` - Database, schema and object of the table `SET IDENTITY_INSERT` opened, or absent.
+
+**Methods:**
+
+- `fn with_identity_insert(self: Self, database: &str, schema: &str, name: &str) -> Self` - Names the table whose identity column may take an explicit value.
 
 **Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> Self`
 - **PartialEq**
@@ -867,8 +908,6 @@ booleans, hence `Copy` and a field of [`BindContext`] by value.
   - `fn clone(self: &Self) -> SessionOptions`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -927,6 +966,23 @@ fn scalar(text: &'a str, options: SessionOptions) -> Self
 ```
 
 
+## Methods of `context::SessionOptions`
+
+### `context::SessionOptions::with_identity_insert`
+
+*Function*
+
+Names the table whose identity column may take an explicit value.
+
+`database`, `schema` and `name` are the three parts `insert.rs` compares with the
+`INSERT` target, filling missing parts of the target from the bind context
+(`tests/bind_insert.rs`, `identity_insert_on_for_the_target_accepts_an_explicit_value`).
+
+```rust
+fn with_identity_insert(self: Self, database: &str, schema: &str, name: &str) -> Self
+```
+
+
 ## Module `execute`
 
 ### `execute::BoundExecArg`
@@ -942,10 +998,10 @@ One argument of an `EXECUTE`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecArg`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecArg`
 
 
 
@@ -962,10 +1018,10 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecTarget`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecTarget`
 
 
 
@@ -983,10 +1039,10 @@ An `EXECUTE`, bound.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecute`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecute`
 
 
 ## Module `statement`
@@ -1045,14 +1101,14 @@ statement is being bound.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Clone**
-  - `fn clone(self: &Self) -> BatchVariables`
-- **VariableScope**
-  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
 - **Default**
   - `fn default() -> BatchVariables`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **VariableScope**
+  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
 
 
 ## Methods of `variables::BatchVariables`

@@ -48,8 +48,8 @@ what the `sys.dm_tran_*` views will read (`info.rs`): [`TxnInfo`] with its [`Txn
 from [`TransactionManager::active_sessions`], and [`LockInfo`] with its [`LockStatus`]
 from [`TransactionManager::active_locks`], holders and waiters copied under one guard of
 the lock table (`tests/info.rs`). No view, row or column is built here: that belongs to
-the catalog. Until the table hints are served, `TABLOCK` and `TABLOCKX` are carried
-without effect.
+the catalog. Table hints are served by [`TransactionManager::table_lock`]
+(`table_lock.rs`, `tests/table_lock.rs`).
 
 # The two database options
 
@@ -95,7 +95,7 @@ executor.
 | `deadlock.rs` | wait-for graph, victim, 1222 and 1205 |
 | `isolation.rs` | [`LockIntent`], [`ReadAccess`], and the four methods that decide which mode a read takes and when it is released |
 | `snapshot_modes.rs` | [`VersioningOptions`], [`VersioningMode`], [`TransactionManager::begin_in`] and the mode a read is served at under the two database options |
-| `table_lock.rs` | `TABLOCK`, `TABLOCKX`, `ROWLOCK`, escalation — empty |
+| `table_lock.rs` | [`TableLockDecision`], [`TransactionManager::table_lock`], [`TransactionManager::end_table_lock`] |
 | `schema_lock.rs` | [`TransactionManager::schema_stability_lock`] and [`TransactionManager::schema_modify_lock`], and the table of who takes which |
 | `info.rs` | [`TxnInfo`], [`TxnState`], [`LockInfo`], [`LockStatus`], `Display` of [`LockMode`] and [`LockStatus`], [`LockResource::resource_kind`], [`TransactionManager::active_locks`] |
 
@@ -116,6 +116,7 @@ for what a transaction holds against others.
 - [`manager`](#module-manager)
 - [`manager::TransactionManager`](#methods-of-managertransactionmanager)
 - [`snapshot_modes`](#module-snapshot_modes)
+- [`table_lock`](#module-table_lock)
 
 ## Module `actions`
 
@@ -843,12 +844,15 @@ lock manager (shared locks held or released, 1222, 1205).
 
 **Methods:**
 
+- `fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>` - Takes the table lock the hints ask for before one instruction walks the rows of
+- `fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Gives back a table lock that was to end with the instruction.
+- `fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>` - When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
 - `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
 - `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
 - `fn effective_level(self: &Self, txn: &TxnHandle, hints: &LockIntent) -> IsolationLevel` - The level this read is served at: the level of the hints when they name one, the
-- `fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent) -> SqlResult<ReadAccess>` - Takes the locks the level and the hints ask for before `txn` reads one row, and says
+- `fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<ReadAccess>` - Takes the locks the level and the hints ask for before `txn` reads one row, and says
 - `fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> SqlResult<()>` - Gives back the shared lock of a row read that was to end with the row.
-- `fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent) -> SqlResult<()>` - Takes the exclusive lock `txn` needs to change one row, held until it commits or
+- `fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<()>` - Takes the exclusive lock `txn` needs to change one row, held until it commits or
 - `fn set_deadlock_priority(self: &Self, txn: &TxnHandle, priority: i16)` - Sets the `DEADLOCK_PRIORITY` of an open transaction, read when a cycle has to pick a
 - `fn set_versioning_options(self: &Self, db: DbId, opts: VersioningOptions)` - Replaces the options of `db`, the call the executor makes after
 - `fn versioning_options(self: &Self, db: DbId) -> VersioningOptions` - The options of `db`: what was last pushed, both off otherwise
@@ -1117,6 +1121,28 @@ fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> Sql
 
 
 
+### `manager::TransactionManager::end_table_lock`
+
+*Function*
+
+Gives back a table lock that was to end with the instruction.
+
+Does nothing when this table was not marked for release at the end of the statement,
+or when the level holds table locks to the end of the transaction. The mark lives in
+a process-wide list, so any thread of the transaction may call this method
+(`tests/table_lock.rs`, `end_table_lock_from_another_thread_releases_the_lock`).
+
+## Errors
+
+The error of [`crate::lock::LockManager::unlock`] when the transaction holds nothing
+on the table.
+
+```rust
+fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>
+```
+
+
+
 ### `manager::TransactionManager::lock_row`
 
 *Function*
@@ -1159,6 +1185,29 @@ tests.
 
 ```rust
 fn locks(self: &Self) -> &LockManager
+```
+
+
+
+### `manager::TransactionManager::maybe_escalate`
+
+*Function*
+
+When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
+locks back and takes one table lock instead.
+
+An `X` on one row escalates to [`TableLockDecision::TableExclusive`]; when each row
+lock is an `S`, the table lock is [`TableLockDecision::TableShared`]. Does nothing
+when a data mode is already held on the table resource, or when the count sits below
+the threshold (`tests/table_lock.rs`, `escalation_converts_at_the_threshold`,
+`escalation_does_not_convert_one_row_below`).
+
+## Errors
+
+Those of [`TransactionManager::table_lock`] when the table lock cannot be taken.
+
+```rust
+fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>
 ```
 
 
@@ -1207,7 +1256,7 @@ The error of a refused lock — 1222 or 1205, from `deadlock::to_error`
 the timeout allows, since `READPAST` leaves out rows, not tables.
 
 ```rust
-fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent) -> SqlResult<ReadAccess>
+fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<ReadAccess>
 ```
 
 
@@ -1547,6 +1596,32 @@ fn statement_snapshot(self: &Self, txn: &TxnHandle) -> Snapshot
 
 
 
+### `manager::TransactionManager::table_lock`
+
+*Function*
+
+Takes the table lock the hints ask for before one instruction walks the rows of
+`table`, and says whether row locks are still needed.
+
+`TABLOCK` takes an `S` on the table and answers [`TableLockDecision::TableShared`].
+`TABLOCKX` takes an `X` and answers [`TableLockDecision::TableExclusive`]. When a
+table lock is taken, row locks of the same table can be omitted for this instruction.
+`ROWLOCK`, the default, and `PAGLOCK` answer [`TableLockDecision::RowLevel`].
+
+Under `ReadCommitted` and `ReadUncommitted`, the table lock is given back by
+[`TransactionManager::end_table_lock`]; under the other levels it stays until commit
+or rollback (`tests/table_lock.rs`, `tablock_is_released_after_the_statement_under_read_committed`).
+
+## Errors
+
+The error of [`crate::lock::LockManager::lock`] when the wait ends without the lock.
+
+```rust
+fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>
+```
+
+
+
 ### `manager::TransactionManager::versioning_mode`
 
 *Function*
@@ -1597,7 +1672,7 @@ not leave the row out (`tests/isolation.rs`, `readpast_does_not_apply_to_a_write
 The error of a refused lock, as [`TransactionManager::read_lock`] reports it.
 
 ```rust
-fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent) -> SqlResult<()>
+fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<()>
 ```
 
 
@@ -1618,14 +1693,14 @@ Which engine serves a read: the shared lock of `isolation.rs`, or a snapshot.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &VersioningMode) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> VersioningMode`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1652,5 +1727,41 @@ Built by its literal or by [`VersioningOptions::default`], which is both off.
   - `fn eq(self: &Self, other: &VersioningOptions) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> VersioningOptions`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Module `table_lock`
+
+### `table_lock::ESCALATION_THRESHOLD`
+
+*Constant*: `usize`
+
+Row locks held on one table at or above this count convert to a table lock through
+[`TransactionManager::maybe_escalate`].
+
+
+
+### `table_lock::TableLockDecision`
+
+*Enum*
+
+What granularity one instruction uses on one table.
+
+**Variants:**
+- `RowLevel` - Row locks are still needed for each row of the instruction.
+- `TableShared` - An `S` on the table was taken; row shared locks can be skipped.
+- `TableExclusive` - An `X` on the table was taken; another transaction's [`TransactionManager::read_lock`]
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableLockDecision) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> TableLockDecision`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`

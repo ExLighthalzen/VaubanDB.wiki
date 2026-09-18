@@ -61,7 +61,6 @@ in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be p
 
 **Methods:**
 
-- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
 - `fn bootstrap(storage: Arc<dyn Storage>, txn: Arc<TransactionManager>) -> Result<Self, InternalError>` - Opens the catalogue of `storage`, creating the system databases, their schemas and
 - `fn snapshot(self: &Self, txn: &TxnHandle) -> CatalogSnapshot` - The catalogue as `txn` sees it: the rows its snapshot makes visible.
 - `fn create_database(self: &Self, txn: &TxnHandle, name: &str, collation: Option<Collation>) -> SqlResult<DbId>` - Creates a database named `name`, with `collation` or the collation of the instance.
@@ -72,12 +71,31 @@ in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be p
 - `fn create_index(self: &Self, txn: &TxnHandle, def: &IndexDef) -> SqlResult<IndexMeta>` - Creates the index described by `def` and returns what was stored.
 - `fn drop_index(self: &Self, txn: &TxnHandle, index_id: IndexId) -> SqlResult<()>` - Drops the index of identifier `index`.
 - `fn next_identity(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<Decimal>` - Hands out the next `IDENTITY` value of `table`.
+- `fn identity_current(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<Option<Decimal>>` - Reads the last identity value generated for `table_id`, for `IDENT_CURRENT`.
 - `fn referencing_foreign_keys(self: &Self, table: ObjectId) -> SqlResult<Vec<ReferencingForeignKey>>` - The foreign keys that point at `table`, by increasing child [`ObjectId`].
 - `fn constraints_of(self: &Self, table: ObjectId) -> SqlResult<Vec<ObjectMeta>>` - The constraint objects of `table` — its `FOREIGN KEY`, `CHECK` and `DEFAULT` — by
 - `fn resolve_constraint(self: &Self, database: DbId, schema: &str, name: &str) -> SqlResult<Option<ObjectMeta>>` - The constraint of the database `database` written `schema.name`, `None` when the name
+- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
 
 
 ## Methods of `catalog::Catalog`
+
+### `catalog::Catalog::alter_table`
+
+*Function*
+
+Applies `change` to `table` and returns the table as it now stands.
+
+## Errors
+
+For now, on each call: the stub `not_implemented` of `table.rs`; `ALTER TABLE` is
+not implemented yet.
+
+```rust
+fn alter_table(self: &Self, txn: &TxnHandle, table_id: ObjectId, change: &AlterTable) -> SqlResult<TableMeta>
+```
+
+
 
 ### `catalog::Catalog::bootstrap`
 
@@ -224,6 +242,33 @@ being deleted; `drop_table` reads it to refuse 3726 (`tests/constraints.rs`,
 
 ## Module `def`
 
+### `def::AlterTable`
+
+*Enum*
+
+What [`Catalog::alter_table`](crate::Catalog::alter_table) is asked to do.
+
+One variant per call: a statement that lists several changes is split by the binder.
+
+**Variants:**
+- `AddColumn{ column: Box<ColumnDef> }` - `ADD` a column with the same fields as [`ColumnDef`].
+- `DropColumn{ name: String }` - `DROP COLUMN`.
+- `AddConstraint{ constraint: Box<ConstraintDef> }` - `ADD CONSTRAINT` with the same shapes as [`ConstraintDef`].
+- `DropConstraint{ name: String }` - `DROP CONSTRAINT`.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> AlterTable`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &AlterTable) -> bool`
+
+
+
 ### `def::ColumnDef`
 
 *Struct*
@@ -274,12 +319,12 @@ generates one, and the code that creates the constraint decides the generated te
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ConstraintDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ConstraintDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintDef) -> bool`
 
 
 
@@ -411,10 +456,6 @@ in this crate assigns one yet.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Ord**
-  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
 - **Clone**
   - `fn clone(self: &Self) -> ObjectId`
 - **Debug**
@@ -425,35 +466,13 @@ in this crate assigns one yet.
   - `fn partial_cmp(self: &Self, other: &ObjectId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectId) -> bool`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
 
 
 ## Module `meta`
-
-### `meta::AlterTable`
-
-*Enum*
-
-What an `ALTER TABLE` asks for.
-
-`alter_table` is a stub, so the enum has the single variant the stub needs. The
-implementation of the statement will replace it with the actions of
-`vauban_parser::AlterTableAction` it supports.
-
-**Variants:**
-- `Unsupported` - A change the catalogue does not perform yet.
-
-**Traits:** Eq
-
-**Trait Implementations:**
-
-- **PartialEq**
-  - `fn eq(self: &Self, other: &AlterTable) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> AlterTable`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-
-
 
 ### `meta::ColumnMeta`
 
@@ -508,12 +527,12 @@ answering `OBJECT_NAME` for a table as for a constraint. The `FOREIGN KEY`, `CHE
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ConstraintMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 
 
 
@@ -534,12 +553,12 @@ A database, as `sys.databases` publishes it.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> DatabaseMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DatabaseMeta) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> DatabaseMeta`
 
 
 
@@ -587,16 +606,16 @@ a row is a [`Decimal`](vauban_types::Decimal).
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Default**
   - `fn default() -> Self` - `IDENTITY(1, 1)`, the property of a bare `IDENTITY`.
 - **PartialEq**
   - `fn eq(self: &Self, other: &IdentitySpec) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IdentitySpec`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -618,12 +637,12 @@ An index, as `sys.indexes` publishes it.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
 
 
 
@@ -709,14 +728,14 @@ resolution in `snapshot.rs`, which uses the collation of the database.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &QualifiedName) -> bool`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Clone**
   - `fn clone(self: &Self) -> QualifiedName`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &QualifiedName) -> bool`
 
 
 
@@ -748,7 +767,7 @@ represents them and does not produce them.
 - `fn desc(self: Self) -> &'static str` - The text `sys.databases.snapshot_isolation_state_desc` carries for this state.
 - `fn from_state(state: u8) -> Option<Self>` - The state a stored `snapshot_isolation_state` names, `None` for a number outside the
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -833,10 +852,10 @@ slice (unit test `an_empty_snapshot_resolves_nothing`).
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> CatalogSnapshot`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Methods of `snapshot::CatalogSnapshot`

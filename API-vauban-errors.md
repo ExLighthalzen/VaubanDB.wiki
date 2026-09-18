@@ -231,6 +231,7 @@ their tests.
 - `fn conversion_failed_guid() -> Self` - Error 8169, severity 16, state 2 (`SELECT CAST('a' AS uniqueidentifier);`): a
 - `fn unsupported_convert_style(style: i32, from: &str, to: &str) -> Self` - Error 9809, severity 16, state 1
 - `fn string_or_binary_truncated() -> Self` - Error 8152, severity 16, state 17: a temporal value cannot fit the binary
+- `fn string_or_binary_data_truncated(table: &str, column: &str, truncated_value: &str) -> Self` - Error 2628, severity 16, state 1: an `INSERT` or `UPDATE` assigns a value that
 - `fn explicit_conversion_not_allowed(from: &str, to: &str) -> Self` - Error 529, severity 16, state 1
 - `fn implicit_conversion_not_allowed(from: &str, to: &str) -> Self` - Error 257, severity 16, state 3
 - `fn operand_type_clash(left: &str, right: &str) -> Self` - Error 206, severity 16, state 2 (`SELECT CAST(GETDATE() AS date) + 1;`): two
@@ -325,11 +326,16 @@ their tests.
 - `fn foreign_key_references_invalid_column(constraint: &str, column: &str, table: &str) -> Self` - Error 1769, severity 16, state 1
 - `fn no_matching_key_in_referenced_table(referenced_table: &str, constraint: &str) -> Self` - Error 1776, severity 16, state 0
 - `fn cannot_drop_referenced_object(name: &str) -> Self` - Error 3726, severity 16, state 1 (`DROP TABLE dbo.parent;` while another table
+- `fn constraint_not_on_table(name: &str) -> Self` - Error 3728, severity 16, state 1 (`ALTER TABLE dbo.t DROP CONSTRAINT nosuch;`
 - `fn snapshot_isolation_not_allowed(database: &str) -> Self` - Error 3952, severity 16, state 1 (`SET TRANSACTION ISOLATION LEVEL SNAPSHOT;
 - `fn cannot_truncate_referenced_table(name: &str) -> Self` - Error 4712, severity 16, state 1 (`TRUNCATE TABLE dbo.parent;` while another table
 - `fn cannot_add_column_to_non_empty_table(column: &str, table: &str) -> Self` - Error 4901, severity 16, state 1 (`ALTER TABLE dbo.notempty ADD b int NOT NULL;`
+- `fn cannot_find_object_to_alter_table(name: &str) -> Self` - Error 4902, severity 16, state 1 (`ALTER TABLE dbo.nosuch ADD c int NULL;` when
+- `fn alter_table_drop_column_missing(column: &str, table: &str) -> Self` - Error 4924, severity 16, state 1 (`ALTER TABLE dbo.t DROP COLUMN nosuch;` when
+- `fn object_depends_on_column(object_kind: &str, object: &str, column: &str) -> Self` - Error 5074, severity 16, state 1 (`ALTER TABLE dbo.ix_t DROP COLUMN b;` after
 - `fn identity_insert_requires_column_list(table: &str) -> Self` - Error 8101, severity 16, state 1 (`INSERT INTO dbo.ident VALUES (5, 1);` on a table
 - `fn cannot_update_identity_column(column: &str) -> Self` - Error 8102, severity 16, state 1 (`UPDATE dbo.ident SET id = 2;` where `id` is an
+- `fn identity_insert_already_on(database: &str, schema: &str, table: &str, refused: &str) -> Self` - Error 8107, severity 16, state 1
 - `fn cannot_update_computed_column(column: &str) -> Self` - Error 271, severity 16, state 1 (`UPDATE dbo.tc SET c = 1;` where `c` is a computed
 - `fn column_invalid_in_having(table: &str, column: &str) -> Self` - Error 8121, severity 16, state 1
 - `fn column_count_does_not_match_table() -> Self` - Error 213, severity 16, state 1 (`INSERT INTO dbo.t2 VALUES (1);` on a two-column
@@ -346,6 +352,8 @@ their tests.
 - `fn lock_request_timeout_on_object() -> Self` - Error 1222, severity 16, state 56: a wait for an **object** lock hit
 - `fn commit_without_begin() -> Self` - Error 3902, severity 16, state 1 (`COMMIT TRANSACTION;` outside any transaction):
 - `fn rollback_without_begin() -> Self` - Error 3903, severity 16, state 1 (`ROLLBACK TRANSACTION;` outside any
+- `fn failed_to_resume_transaction(descriptor: u64) -> Self` - Error 3971, severity 16, state 1: a batch carries a transaction descriptor the
+- `fn invalid_transaction_descriptor() -> Self` - Error 3989, severity 16, state 1: a request arrived without the transaction
 - `fn snapshot_update_conflict(table: &str, database: &str) -> Self` - Error 3960, severity 16, state 2: a snapshot transaction met a row another
 - `fn column_invalid_in_select_list(table: &str, column: &str) -> Self` - Error 8120, severity 16, state 1 (`SELECT a, b FROM dbo.t2 GROUP BY a;`): a select
 - `fn multiple_primary_keys(table: &str) -> Self` - Error 8110, severity 16, state 0: a `CREATE TABLE` declares two `PRIMARY KEY`
@@ -357,6 +365,7 @@ their tests.
 - `fn duplicate_column_in_index(column: &str) -> Self` - Error 1909, severity 16, state 1: the **key** list of an index or of a key
 - `fn duplicate_column_in_included_columns(column: &str) -> Self` - Error 1909, severity 16, state 2: the `INCLUDE` list of an index repeats a column
 - `fn could_not_create_constraint_or_index() -> Self` - Error 1750, severity 16, state 0: the summary the server appends after the error
+- `fn default_on_identity_column(table: &str, column: &str) -> Self` - Error 1754, severity 16, state 0 (`CREATE TABLE dbo.t (a int IDENTITY DEFAULT 1);`):
 - `fn duplicate_name_in_this_context(name: &str) -> Self` - Error 8168, severity 16, state 0: one statement creates two constraints of the
 - `fn duplicate_index_name_in_this_context(name: &str) -> Self` - Error 8168, severity 16, state 1: one `CREATE TABLE` creates two indexes of the
 - `fn cannot_drop_constraint_index(index: &str, constraint_kind: &str) -> Self` - Error 3723, severity 16, state 4 or 5: a `DROP INDEX` names the index a key
@@ -364,6 +373,7 @@ their tests.
 - `fn cannot_find_object_to_index(name: &str) -> Self` - Error 1088, severity 16, state 12: a `CREATE INDEX` names a table or a view that
 - `fn invalid_identity_column_type(column: &str) -> Self` - Error 2749, severity 16, state 2: an `IDENTITY` column is declared with a type
 - `fn identity_on_nullable_column(column: &str, table: &str) -> Self` - Error 8147, severity 16, state 1: an `IDENTITY` column is declared `NULL`.
+- `fn multiple_column_defaults(column: &str, table: &str) -> Self` - Error 8148, severity 16, state 0
 - `fn invalid_object_name_of_another_type(name: &str) -> Self` - Error 208, severity 16, state 3: a name resolves to an object that is not a table
 - `fn collate_on_non_string_column(ty: &str) -> Self` - Error 447, severity 16, state 1: a `COLLATE` clause written in a column definition
 - `fn must_declare_table_variable(name: &str) -> Self` - Error 1087, severity 15, state 2: a statement reads or writes a table variable
@@ -1331,6 +1341,37 @@ The qualified name "t.c" matches nothing in scope.
 
 ```rust
 fn multi_part_identifier(name: &str) -> Self
+```
+
+
+
+### `sql_error::SqlError::multiple_column_defaults`
+
+*Function*
+
+Error 8148, severity 16, state 0
+(`CREATE TABLE dbo.t (a int DEFAULT 1 CONSTRAINT c DEFAULT 2);`): a column is given
+two `DEFAULT` clauses.
+
+The `%ls` and `%S_MSG` are filled `DEFAULT` and `constraint`. `column` is the column
+name as written (`CREATE TABLE dbo.t ([A col] int DEFAULT 1 CONSTRAINT c DEFAULT 2);`
+prints `'A col'`). `table` is the table as written, schema included when it was
+written (`CREATE TABLE dbo.t …` prints `'dbo.t'`, `CREATE TABLE t …` prints `'t'`).
+
+`CREATE TABLE dbo.t (a int DEFAULT 1 DEFAULT 2)`,
+`CREATE TABLE dbo.t (a int DEFAULT 1 CONSTRAINT c DEFAULT 2)`,
+`CREATE TABLE dbo.t (a int CONSTRAINT c DEFAULT 2 DEFAULT 1)` and
+`CREATE TABLE dbo.t (a int CONSTRAINT c1 DEFAULT 1 CONSTRAINT c2 DEFAULT 2)` each
+answer 8148. `CREATE TABLE dbo.t (a int CONSTRAINT da DEFAULT 1, b int CONSTRAINT db
+DEFAULT 2)` does not: each column has one default
+(`crates/vauban-catalog/tests/sys_constraints.rs`).
+
+```text
+A second DEFAULT constraint is refused for column 'a' of table 'dbo.t'.
+```
+
+```rust
+fn multiple_column_defaults(column: &str, table: &str) -> Self
 ```
 
 

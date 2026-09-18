@@ -18,14 +18,24 @@ The nodes whose translation is one-to-one,
 `Project` and [`Top`](PhysicalPlan::Top). A `Filter` over a scan becomes an
 [`IndexSeek`](PhysicalPlan::IndexSeek) when its predicate covers a prefix of an index
 of the scanned table (`seek.rs`; `tests/trivial.rs`,
-`filter_project_over_scan_becomes_a_seek_under_the_project`). The six other nodes of
-[`LogicalPlan`](vauban_binder::LogicalPlan) — `Join`,
-`Aggregate`, `SetOp`, `Subquery` — answer an internal error saying
-they are not implemented yet (`tests/trivial.rs`, `join_is_not_implemented_yet`,
-`aggregate_is_not_implemented_yet`,
-`a_subquery_expression_is_not_implemented_yet`,
-`a_set_operator_is_not_implemented_yet`). `Sort` and `Distinct` are translated to
-their physical node.
+`filter_project_over_scan_becomes_a_seek_under_the_project`).
+
+Four nodes go through a rule file, which picks the operator that runs them: `Join`
+becomes a [`HashJoin`](PhysicalPlan::HashJoin) or a
+[`NestedLoopJoin`](PhysicalPlan::NestedLoopJoin) (`tests/trivial.rs`,
+`a_join_with_an_equality_on_a_literal_produces_a_hash_join`), `Aggregate` a
+[`HashAggregate`](PhysicalPlan::HashAggregate) or a
+[`StreamAggregate`](PhysicalPlan::StreamAggregate) (`tests/trivial.rs`,
+`an_aggregate_over_a_scan_produces_a_hash_aggregate`), `Sort` a
+[`Sort`](PhysicalPlan::Sort) which disappears when its input delivers the order asked
+for (`tests/aggregate_sort.rs`, `a_sort_the_index_already_delivers_is_dropped`), and
+`Distinct` its [`Distinct`](PhysicalPlan::Distinct) (`tests/aggregate_sort.rs`,
+`distinct_is_a_distinct_node`).
+
+The two nodes of [`LogicalPlan`](vauban_binder::LogicalPlan) left, `SetOp` and
+`Subquery`, answer an internal error saying they are not implemented yet
+(`tests/trivial.rs`, `a_set_operator_is_not_implemented_yet`,
+`a_subquery_expression_is_not_implemented_yet`).
 
 # File plan
 
@@ -46,11 +56,14 @@ and declare no type of their own.
 | `dml.rs` | `INSERT`, `UPDATE` and `DELETE` |
 | `setop.rs` | `UNION`, `EXCEPT` and `INTERSECT` |
 
-Each rule file holds the entry point `plan.rs` calls. Until its rule is written, that
-entry point answers for its form: an internal error for a node that has to be built
-([`plan`] then fails), `Ok(None)` for a hook that rewrites a node `plan.rs` already
-builds, as the top-N in place of a sort followed by a top (`sort::try_top_n`) still
-does. The seek in place of a filter (`seek::try_index_seek`) is written.
+Each rule file holds the entry point `plan.rs` calls. An entry point that builds a
+node of its own answers an internal error until its rule is written, which fails
+[`plan`]; `setop.rs` and `subquery.rs` are where that stands. The two hooks that
+rewrite a node `plan.rs` builds anyway are written, and each answers `Ok(None)` where
+its rule does not apply: the seek in place of a filter (`seek::try_index_seek`;
+`tests/seek.rs`, `a_non_indexed_column_keeps_the_table_scan`) and the top-N in place
+of a sort followed by a top (`sort::try_top_n`; `tests/aggregate_sort.rs`,
+`top_over_a_sort_becomes_a_top_n` and `top_without_order_by_stays_a_plain_top`).
 
 # Where the context comes from
 
@@ -171,6 +184,9 @@ Writes `plan` as one line per node, each indented by two spaces per level.
 The root is written at indentation zero and the lines are joined by `\n`, with no
 trailing newline: a `Project` over a `Filter` over a `TableScan` is three lines
 indented by 0, 2 and 4 spaces (`tests/trivial.rs`, `explain_writes_one_line_per_node`).
+
+A node that holds a vector of inputs writes each of them one level deeper, as a node
+that holds one input does (`tests/setop.rs`, `explain_indents_union_inputs`).
 
 ```rust
 fn explain(plan: &crate::physical::PhysicalPlan) -> String
@@ -302,11 +318,11 @@ which is why the whole list is declared here and the enum is not `#[non_exhausti
 - `Top{ input: Box<PhysicalPlan>, top: vauban_binder::BoundTop }` - `TOP n [PERCENT] [WITH TIES]` over `input`, without a sort of its own.
 - `NestedLoopJoin{ outer: Box<PhysicalPlan>, inner: Box<PhysicalPlan>, kind: PhysicalJoinKind, on: Option<vauban_binder::BoundExpr>, schema: vauban_binder::OutputSchema }` - Pairs the rows of two inputs by walking the inner one for each row of the outer.
 - `HashJoin{ build: Box<PhysicalPlan>, probe: Box<PhysicalPlan>, kind: PhysicalJoinKind, keys: Vec<(vauban_binder::BoundExpr, vauban_binder::BoundExpr)>, residual: Option<vauban_binder::BoundExpr>, schema: vauban_binder::OutputSchema }` - Pairs the rows of two inputs through a hash table built on one of them. Not
-- `HashAggregate{ input: Box<PhysicalPlan>, group_by: Vec<vauban_binder::BoundExpr>, aggregates: Vec<vauban_binder::AggregateCall>, schema: vauban_binder::OutputSchema }` - Groups the rows of `input` through a hash table. Not produced yet.
-- `StreamAggregate{ input: Box<PhysicalPlan>, group_by: Vec<vauban_binder::BoundExpr>, aggregates: Vec<vauban_binder::AggregateCall>, schema: vauban_binder::OutputSchema }` - Groups the rows of an input already ordered on `group_by`. Not produced yet.
-- `Sort{ input: Box<PhysicalPlan>, keys: Vec<vauban_binder::SortKey> }` - Orders the rows of `input`. Not produced yet.
+- `HashAggregate{ input: Box<PhysicalPlan>, group_by: Vec<vauban_binder::BoundExpr>, aggregates: Vec<vauban_binder::AggregateCall>, schema: vauban_binder::OutputSchema }` - Groups the rows of `input` through a hash table, in whichever order they arrive.
+- `StreamAggregate{ input: Box<PhysicalPlan>, group_by: Vec<vauban_binder::BoundExpr>, aggregates: Vec<vauban_binder::AggregateCall>, schema: vauban_binder::OutputSchema }` - Groups the rows of an input already ordered on `group_by`, one group at a time.
+- `Sort{ input: Box<PhysicalPlan>, keys: Vec<vauban_binder::SortKey> }` - Orders the rows of `input`.
 - `TopN{ input: Box<PhysicalPlan>, keys: Vec<vauban_binder::SortKey>, top: vauban_binder::BoundTop }` - Orders the rows of `input` and keeps the first ones, without sorting the whole
-- `Distinct(Box<PhysicalPlan>)` - Removes the duplicate rows of its input. Not produced yet.
+- `Distinct(Box<PhysicalPlan>)` - Removes the duplicate rows of its input.
 - `SubqueryEval{ input: Box<PhysicalPlan>, subplans: Vec<SubPlan>, schema: vauban_binder::OutputSchema }` - Evaluates the subqueries an expression of `input` holds, once per row for a
 - `Union{ inputs: Vec<PhysicalPlan>, all: bool, schema: vauban_binder::OutputSchema }` - `UNION [ALL]` of its operands, in the order they were written. Not produced yet.
 - `Except{ inputs: Vec<PhysicalPlan>, all: bool, schema: vauban_binder::OutputSchema }` - `EXCEPT` of its operands, applied left to right. Not produced yet.

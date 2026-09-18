@@ -16,6 +16,7 @@ crates are synchronous and run on the blocking pool.
 | `sink.rs` | `ResultSink` and its TDS implementation |
 | `batch.rs`, `fake_engine.rs` | batch and RPC dispatch, the `WAITFOR DELAY` fallback |
 | `cancel.rs` | ATTENTION handling |
+| `disconnect.rs` | connection teardown and ATTENTION cleanup |
 | `eval_context.rs` | `EvalContext` of the session for `sysfn` |
 | `txn_request.rs` | TRANSACTION_MANAGER requests |
 | `txn_session.rs` | the session transaction: opening, holding across batches, closing, descriptor |
@@ -146,7 +147,7 @@ The state and the execution of one connection after its login.
 **Trait Implementations:**
 
 - **Drop**
-  - `fn drop(self: & mut Self)` - Rolls back a transaction the connection left open. The full release (locks given
+  - `fn drop(self: & mut Self)` - Rolls back a transaction the connection left open and gives locks back through
 
 
 
@@ -454,52 +455,18 @@ Order of the day, month and year parts when a string is converted to a date.
 - `Myd` - `myd`.
 - `Dym` - `dym`.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> DateFormat`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DateFormat) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateFormat`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-
-
-
-### `set_options::IsolationLevel`
-
-*Enum*
-
-Isolation level of the session (`SET TRANSACTION ISOLATION LEVEL`).
-
-A copy of `vauban_txn::IsolationLevel`, kept for `SessionState::isolation`. The
-default is `READ COMMITTED`, implemented as a read of the last commit (RCSI).
-
-No effect: stored in `SessionState::isolation` and read by nobody; the transactions
-`batch.rs` opens use `READ COMMITTED`.
-
-**Variants:**
-- `ReadUncommitted` - `READ UNCOMMITTED`, treated as `READ COMMITTED`.
-- `ReadCommitted` - `READ COMMITTED`, the default.
-- `RepeatableRead` - `REPEATABLE READ`.
-- `Snapshot` - `SNAPSHOT`.
-- `Serializable` - `SERIALIZABLE`.
-
-**Traits:** Eq, Copy
-
-**Trait Implementations:**
-
 - **Default**
-  - `fn default() -> IsolationLevel`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IsolationLevel) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> IsolationLevel`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+  - `fn default() -> DateFormat`
 
 
 
@@ -569,6 +536,48 @@ before reparsing the following statement (`parse_options`).
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
+
+### `set_options::begin_autocommit_txn`
+
+*Function*
+
+Opens a one-statement transaction on the session's database at its isolation level.
+
+When the level is [`IsolationLevel::Snapshot`] and the database has not turned
+`ALLOW_SNAPSHOT_ISOLATION` on, the transaction manager refuses `begin_in`; this opens
+at the session level on the default database instead and leaves 3952 to
+[`guard_snapshot_table_read`] on the first user-table read
+(`tests/isolation_options.rs`, `snapshot_without_the_database_option`).
+
+```rust
+fn begin_autocommit_txn(state: &crate::state::SessionState, storage: &std::sync::Arc<dyn Storage>, txn: &vauban_txn::TransactionManager) -> vauban_errors::SqlResult<vauban_txn::TxnHandle>
+```
+
+
+
+### `set_options::lock_timeout_from_ms`
+
+*Function*
+
+The [`LockTimeout`] that matches a `SET LOCK_TIMEOUT` value.
+
+```rust
+fn lock_timeout_from_ms(ms: i32) -> vauban_txn::LockTimeout
+```
+
+
+
+### `set_options::sync_exec_session`
+
+*Function*
+
+Copies the session options the executor reads into `exec`.
+
+```rust
+fn sync_exec_session(state: &crate::state::SessionState, exec: & mut vauban_executor::ExecSession)
+```
+
+
 ## Methods of `set_options::SetOptions`
 
 ### `set_options::SetOptions::parse_options`
@@ -635,6 +644,33 @@ last `done()`, 0 otherwise.
 
 ## Module `state`
 
+### `state::IdentityInsertTable`
+
+*Struct*
+
+The table `SET IDENTITY_INSERT` opened on this session, in three parts stripped of the
+`[...]` and `"..."` that the statement may have written around them, so that an `OFF`
+spelled another way closes what an `ON` opened (`set_options.rs`,
+`parse_identity_table`).
+
+**Fields:**
+- `database: String` - Current database when the option was opened, or the database part of the name.
+- `schema: String` - Schema part of the name, or `dbo` when the statement omitted it.
+- `name: String` - Object part of the name.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> IdentityInsertTable`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
 ### `state::SessionState`
 
 *Struct*
@@ -652,14 +688,16 @@ Not held here yet: the batch variables.
 - `hostname: String` - `HostName` of the LOGIN7 ([MS-TDS] 2.2.6.4).
 - `packet_size: u16` - Packet size negotiated at login, in force after the login response.
 - `options: crate::set_options::SetOptions` - `SET` options of the session, at their client-connection defaults until a `SET`
-- `isolation: crate::set_options::IsolationLevel` - `SET TRANSACTION ISOLATION LEVEL`, `READ COMMITTED` by default.
+- `isolation: vauban_txn::IsolationLevel` - `SET TRANSACTION ISOLATION LEVEL`, [`IsolationLevel::ReadCommitted`] by default.
 - `rowcount: i64` - `@@ROWCOUNT`: rows produced or affected by the **previous** statement of the
 - `last_error: u32` - `@@ERROR`: number of the error the last statement raised, `0` when it succeeded.
+- `last_identity: Option<vauban_types::Decimal>` - `@@IDENTITY` and `SCOPE_IDENTITY()` without trigger nor procedure: the last identity
 - `trancount: i32` - `@@TRANCOUNT`: how many `BEGIN TRANSACTION` are open. Kept in step with
 - `transaction_descriptor: u64` - Opaque descriptor handed to the client for its current transaction, or `0` when
 - `version_banner: String` - `@@VERSION` for this instance.
 - `edition: String` - `SERVERPROPERTY('Edition')` for this instance.
 - `server_name: String` - Name this instance answers to `@@SERVERNAME` and `SERVERPROPERTY('ServerName')`,
+- `identity_insert: Option<IdentityInsertTable>` - Table whose identity column currently accepts an explicit value, or no table.
 
 **Methods:**
 
@@ -669,9 +707,9 @@ Not held here yet: the batch variables.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionState) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SessionState`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionState) -> bool`

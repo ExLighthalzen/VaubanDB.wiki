@@ -117,10 +117,12 @@ Protocol-level error of the TDS codec.
 - `RowWithoutMetadata` - A `Token::Row` emitted before any `Token::ColMetaData`.
 - `ColumnCountMismatch{ expected: usize, got: usize }` - A `Token::Row` whose value count differs from the last `Token::ColMetaData`.
 
+**Methods:**
+
+- `fn is_encoding_failure(self: &Self) -> bool` - Whether the failure is the codec refusing to turn a token into bytes, rather than
+
 **Trait Implementations:**
 
-- **From**
-  - `fn from(source: rustls::Error) -> Self`
 - **From**
   - `fn from(source: std::io::Error) -> Self`
 - **Display**
@@ -129,6 +131,8 @@ Protocol-level error of the TDS codec.
   - `fn source(self: &Self) -> ::core::option::Option<&dyn ::thiserror::__private20::Error>`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **From**
+  - `fn from(source: rustls::Error) -> Self`
 
 
 ## Module `login7`
@@ -476,14 +480,14 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> ColumnFlags`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnFlags) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnFlags`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
