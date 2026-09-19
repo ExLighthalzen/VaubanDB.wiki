@@ -285,6 +285,8 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
 
 **Trait Implementations:**
 
+- **From**
+  - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
 - **Clone**
   - `fn clone(self: &Self) -> PhysicalJoinKind`
 - **Debug**
@@ -293,8 +295,6 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
-- **From**
-  - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
 
 
 
@@ -393,6 +393,7 @@ choose for them, and `plan.rs` moves them across.
 - `Return(Option<vauban_binder::BoundExpr>)` - `RETURN [e]`, the expression being `None` for a bare `RETURN`.
 - `Print(vauban_binder::BoundExpr)` - `PRINT e`.
 - `Transaction(vauban_binder::TxnStatement)` - `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVE TRANSACTION`.
+- `Execute(vauban_binder::BoundExecute)` - `EXECUTE`, carried across from the bound statement.
 
 **Trait Implementations:**
 
@@ -490,14 +491,14 @@ let _ = ctx.catalog.indexes_of(TableId(1));
 
 **Trait Implementations:**
 
+- **PlanCatalog**
+  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
 - **Default**
   - `fn default() -> FakeCatalog`
 - **Clone**
   - `fn clone(self: &Self) -> FakeCatalog`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PlanCatalog**
-  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
 
 
 ## Methods of `testing::FakeCatalog`

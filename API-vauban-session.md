@@ -263,15 +263,16 @@ What a nested batch leaves behind once its tokens are sent.
 - `return_status: i32` - `RETURN` status, `0` when the text did not `RETURN`.
 - `rowcount: i64` - `@@ROWCOUNT` at the end of the nested text.
 - `failed: bool` - `true` when an error stopped the text before it finished.
+- `had_result_set: bool` - `true` when the nested text emitted at least one result set.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &NestedOutcome) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> NestedOutcome`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NestedOutcome) -> bool`
 
 
 
@@ -325,12 +326,12 @@ What the session should do after a system procedure has been resolved.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ProcAction) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ProcAction`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcAction) -> bool`
 
 
 
@@ -377,12 +378,12 @@ One bound parameter of dynamic SQL, ready for the session to execute.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ProcParam) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ProcParam`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcParam) -> bool`
 
 
 
@@ -398,12 +399,12 @@ One column of a static procedure result set.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &StaticResultColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> StaticResultColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &StaticResultColumn) -> bool`
 
 
 
@@ -641,14 +642,14 @@ before reparsing the following statement (`parse_options`).
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SetOptions) -> bool`
 - **Default**
   - `fn default() -> Self`
 - **Clone**
   - `fn clone(self: &Self) -> SetOptions`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SetOptions) -> bool`
 
 
 
@@ -810,12 +811,12 @@ spelled another way closes what an `ON` opened (`set_options.rs`,
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IdentityInsertTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 
 
 
@@ -856,9 +857,9 @@ Not held here yet: the batch variables.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionState) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SessionState`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionState) -> bool`

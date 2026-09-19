@@ -131,6 +131,8 @@ tests of this module use to write a page behind the pool, and which the allocato
   - `fn rollback_to(self: &Self, txn: TxnId, sp: SavepointId) -> SqlResult<()>`
   - `fn checkpoint(self: &Self) -> SqlResult<()>`
   - `fn vacuum(self: &Self, horizon: TxnId) -> SqlResult<()>`
+  - `fn next_txn_id(self: &Self) -> u64`
+  - `fn committed_txn_high_water(self: &Self) -> u64`
 
 
 ## Methods of `disk::DiskStorage`
@@ -410,12 +412,12 @@ Direction of a [`crate::Storage::seek`] relative to the index order.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> Direction`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Direction) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> Direction`
 
 
 
@@ -498,10 +500,6 @@ the finished ones below its horizon. Any other transaction is reported as `Commi
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> MemoryStorage`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Storage**
   - `fn create_database(self: &Self, name: &str) -> SqlResult<DbId>`
   - `fn drop_database(self: &Self, db: DbId) -> SqlResult<()>`
@@ -525,6 +523,11 @@ the finished ones below its horizon. Any other transaction is reported as `Commi
   - `fn rollback_to(self: &Self, txn: TxnId, sp: SavepointId) -> SqlResult<()>`
   - `fn checkpoint(self: &Self) -> SqlResult<()>`
   - `fn vacuum(self: &Self, horizon: TxnId) -> SqlResult<()>`
+  - `fn committed_txn_high_water(self: &Self) -> u64`
+- **Default**
+  - `fn default() -> MemoryStorage`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `row`
@@ -544,12 +547,12 @@ is not.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Row) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Row`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Row) -> bool`
 
 
 
@@ -583,12 +586,12 @@ Shape of an index on one table.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexShape) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexShape`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexShape) -> bool`
 
 
 
@@ -606,12 +609,12 @@ One column of a key (clustered key or index key) and its sort direction.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &KeyColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> KeyColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &KeyColumn) -> bool`
 
 
 
@@ -639,12 +642,12 @@ compared column by column. Equal keys are ordered by increasing [`crate::RowId`]
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableShape) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableShape`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableShape) -> bool`
 
 
 ## Module `snapshot`
@@ -682,12 +685,12 @@ so that both implementations and the `txn` module (`check_write_conflict`) share
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> Snapshot`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Snapshot) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> Snapshot`
 
 
 
@@ -859,3 +862,5 @@ the column's collation, reversed by `descending`, column by column, then by `Row
 - `rollback_to`: Rolls transaction `txn` back to savepoint `sp`.
 - `checkpoint`: Makes everything committed so far durable.
 - `vacuum`: Removes the versions that no usable snapshot can see any more.
+- `next_txn_id`: Lowest transaction identifier a new [`vauban_txn::TransactionManager`] should hand out.
+- `committed_txn_high_water`: Highest transaction identifier the storage already knows as finished or in progress.

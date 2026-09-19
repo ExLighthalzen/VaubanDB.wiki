@@ -844,21 +844,12 @@ lock manager (shared locks held or released, 1222, 1205).
 
 **Methods:**
 
-- `fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>` - Takes the table lock the hints ask for before one instruction walks the rows of
-- `fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Gives back a table lock that was to end with the instruction.
-- `fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>` - When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
-- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
-- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
-- `fn effective_level(self: &Self, txn: &TxnHandle, hints: &LockIntent) -> IsolationLevel` - The level this read is served at: the level of the hints when they name one, the
-- `fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<ReadAccess>` - Takes the locks the level and the hints ask for before `txn` reads one row, and says
-- `fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> SqlResult<()>` - Gives back the shared lock of a row read that was to end with the row.
-- `fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<()>` - Takes the exclusive lock `txn` needs to change one row, held until it commits or
-- `fn set_deadlock_priority(self: &Self, txn: &TxnHandle, priority: i16)` - Sets the `DEADLOCK_PRIORITY` of an open transaction, read when a cycle has to pick a
 - `fn set_versioning_options(self: &Self, db: DbId, opts: VersioningOptions)` - Replaces the options of `db`, the call the executor makes after
 - `fn versioning_options(self: &Self, db: DbId) -> VersioningOptions` - The options of `db`: what was last pushed, both off otherwise
 - `fn begin_in(self: &Self, db: DbId, isolation: IsolationLevel) -> SqlResult<TxnHandle>` - Opens a transaction on `db` at `isolation` and returns its handle.
 - `fn versioning_mode(self: &Self, txn: &TxnHandle) -> VersioningMode` - The mode the reads of `txn` are served at, at its own level: the table of the module
-- `fn new(storage: Arc<dyn Storage>) -> Self` - A manager over `storage`, with no transaction open, `1` as the next identifier and
+- `fn new(storage: Arc<dyn Storage>) -> Self` - A manager over `storage`, with an empty open-transaction list, the next identifier from
+- `fn bump_next_id_above_storage(self: &Self)` - Raises the next identifier above [`Storage::committed_txn_high_water`] when a second
 - `fn locks(self: &Self) -> &LockManager` - The lock manager of this server, for the callers that name a mode or a resource
 - `fn begin(self: &Self, isolation: IsolationLevel) -> TxnHandle` - Opens a transaction at `isolation` and returns its handle.
 - `fn commit(self: &Self, txn: TxnHandle) -> SqlResult<()>` - Commits `txn`: runs the drops it deferred, makes its writes durable in `storage`, then
@@ -872,6 +863,16 @@ lock manager (shared locks held or released, 1222, 1205).
 - `fn check_write_conflict(self: &Self, txn: &TxnHandle, table: TableId, id: RowId) -> SqlResult<WriteDecision>` - Decides what `txn` may do with a row it wants to write, from the snapshot it last got
 - `fn snapshot_horizon(self: &Self) -> TxnId` - The horizon to pass to [`Storage::vacuum`]: the smallest identifier still open, or the
 - `fn active_sessions(self: &Self) -> Vec<TxnInfo>` - The transactions started and not yet closed, oldest first, for the `sys.dm_tran_*`
+- `fn effective_level(self: &Self, txn: &TxnHandle, hints: &LockIntent) -> IsolationLevel` - The level this read is served at: the level of the hints when they name one, the
+- `fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<ReadAccess>` - Takes the locks the level and the hints ask for before `txn` reads one row, and says
+- `fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> SqlResult<()>` - Gives back the shared lock of a row read that was to end with the row.
+- `fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<()>` - Takes the exclusive lock `txn` needs to change one row, held until it commits or
+- `fn set_deadlock_priority(self: &Self, txn: &TxnHandle, priority: i16)` - Sets the `DEADLOCK_PRIORITY` of an open transaction, read when a cycle has to pick a
+- `fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>` - Takes the table lock the hints ask for before one instruction walks the rows of
+- `fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Gives back a table lock that was to end with the instruction.
+- `fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>` - When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
+- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
+- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
 - `fn active_locks(self: &Self) -> Vec<LockInfo>` - The locks held and the requests waiting, resource by resource in the order of
 
 
@@ -1693,14 +1694,14 @@ Which engine serves a read: the shared lock of `isolation.rs`, or a snapshot.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &VersioningMode) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> VersioningMode`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1757,11 +1758,11 @@ What granularity one instruction uses on one table.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableLockDecision) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableLockDecision`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`

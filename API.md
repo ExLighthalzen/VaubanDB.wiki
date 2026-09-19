@@ -29,3 +29,9 @@ Rust API of the workspace, one page per crate, generated from the source documen
 | [vauban-txn](API-vauban-txn) | Crate `vauban-txn`: transactions — identifiers, isolation levels, MVCC snapshots, write locks, conflict detection, savepoints. |
 | [vauban-storage](API-vauban-storage) | Crate `vauban-storage`: the `Storage` trait, its associated types and the MVCC visibility rule shared by every implementation. |
 | [vauban-errors](API-vauban-errors) | Crate `vauban-errors`: the single error type sent to SQL Server clients, its `Result` alias, the informational message type and the internal error type. |
+
+## Other
+
+| Crate | Purpose |
+|---|---|
+| [vauban-witness](API-vauban-witness) | Client-scenario integration tests for VaubanDB. |

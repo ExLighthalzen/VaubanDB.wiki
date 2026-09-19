@@ -21,3 +21,7 @@
 - [vauban-txn](API-vauban-txn)
 - [vauban-storage](API-vauban-storage)
 - [vauban-errors](API-vauban-errors)
+
+**Other**
+
+- [vauban-witness](API-vauban-witness)
