@@ -60,7 +60,8 @@ fn call_system_procedure(name: &str, params: &[(Option<&str>, &vauban_types::Val
 *Function*
 
 Registers the server functions of this crate (`@@VERSION`, `SERVERPROPERTY`,
-`DATABASEPROPERTYEX`) in the `sysfn` registry.
+`DATABASEPROPERTYEX`, `CONNECTIONPROPERTY`, `SESSIONPROPERTY`, …) in the `sysfn`
+registry.
 
 Idempotent: the registration happens once per process, later calls are no-ops. Meant
 to be called at start-up, before any query is bound.
@@ -112,12 +113,12 @@ The single result set returned by `sp_datatype_info_100`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ResultSetData`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResultSetData) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ResultSetData`
 
 
 

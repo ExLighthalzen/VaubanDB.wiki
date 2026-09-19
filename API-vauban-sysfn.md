@@ -184,6 +184,10 @@ are read-only: a function never mutates the session through this trait.
 - `language`: Language of the session, as `SET LANGUAGE` left it, used by `DATENAME` and by date
 - `version_banner`: Text of `@@VERSION`. `None` lets `compat` fall back to the default banner.
 - `edition`: `SERVERPROPERTY('Edition')`. `None` lets `compat` fall back to the default edition.
+- `session_property`: Value of `SESSIONPROPERTY(name)`: `1` or `0` for a known option, `None` for an
+- `local_net_address`: Local network address of the server endpoint
+- `local_tcp_port`: TCP port of the local server endpoint (`CONNECTIONPROPERTY('local_tcp_port')`),
+- `client_net_address`: Client network address (`CONNECTIONPROPERTY('client_net_address')`), when the
 
 
 
@@ -221,8 +225,6 @@ and the three transaction values of a session outside a transaction: `xact_state
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> Self` - 0001-01-01 00:00:00, SPID 0, empty database and server names, `rowcount` 0, no
 - **PartialEq**
   - `fn eq(self: &Self, other: &StaticContext) -> bool`
 - **Clone**
@@ -250,6 +252,9 @@ and the three transaction values of a session outside a transaction: `xact_state
   - `fn trancount(self: &Self) -> i32`
   - `fn version_banner(self: &Self) -> Option<&str>`
   - `fn edition(self: &Self) -> Option<&str>`
+  - `fn session_property(self: &Self, name: &str) -> Option<i32>`
+- **Default**
+  - `fn default() -> Self` - 0001-01-01 00:00:00, SPID 0, empty database and server names, `rowcount` 0, no
 
 
 ## Module `registry`
@@ -372,10 +377,10 @@ can live in `static` items. The registry hands out `&'static FunctionDef`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> FunctionDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> FunctionDef`
 
 
 
@@ -389,18 +394,18 @@ Whether a function computes one value per row or one value per group.
 - `Scalar` - Scalar function: one result per evaluation (`LEN`, `GETDATE`, `@@SPID`).
 - `Aggregate` - Aggregate function: one result per group of rows (`COUNT`, `SUM`, `MAX`).
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> FunctionKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &FunctionKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> FunctionKind`
 
 
 

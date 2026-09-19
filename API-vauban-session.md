@@ -28,6 +28,7 @@ crates are synchronous and run on the blocking pool.
 - [`batch::Session`](#methods-of-batchsession)
 - [`cancel`](#module-cancel)
 - [`login`](#module-login)
+- [`nested`](#module-nested)
 - [`server`](#module-server)
 - [`server::Engine`](#methods-of-serverengine)
 - [`server::Server`](#methods-of-serverserver)
@@ -143,6 +144,7 @@ The state and the execution of one connection after its login.
 - `fn cancel_handle(self: &Self) -> CancelHandle` - A handle that cancels the running request (ATTENTION).
 - `fn run_batch(self: & mut Self, text: &str, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs a SQL batch ([MS-TDS] 2.2.6.7): one DONE per statement, in order, `more` set on
 - `fn run_rpc(self: & mut Self, rpc: &Rpc, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs an RPC ([MS-TDS] 2.2.6.6). Same contract as [`run_batch`](Self::run_batch).
+- `fn run_nested(self: & mut Self, text: &str, params: &[NestedParam], sink: & mut dyn ResultSink) -> SqlResult<NestedOutcome>` - Runs `text` like the body of `sp_executesql`: a fresh variable scope filled from
 
 **Trait Implementations:**
 
@@ -312,6 +314,53 @@ fn banner_with_edition(edition: &str) -> String
 ```
 
 
+## Module `nested`
+
+### `nested::NestedOutcome`
+
+*Struct*
+
+What a nested batch leaves behind once its tokens are sent.
+
+**Fields:**
+- `outputs: Vec<(String, vauban_types::Value)>` - Final values of the `output` parameters, in declaration order.
+- `return_status: i32` - `RETURN` status, `0` when the text did not `RETURN`.
+- `rowcount: i64` - `@@ROWCOUNT` at the end of the nested text.
+- `failed: bool` - `true` when an error stopped the text before it finished.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> NestedOutcome`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NestedOutcome) -> bool`
+
+
+
+### `nested::NestedParam`
+
+*Struct*
+
+One parameter of a nested batch, declared before the text is bound.
+
+**Fields:**
+- `name: String` - Variable name, `@` included.
+- `ty: vauban_types::TypeInfo` - Declared type sent in metadata and used for binding.
+- `value: vauban_types::Value` - Initial value before the text runs.
+- `output: bool` - When `true`, the final value is returned in [`NestedOutcome::outputs`].
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> NestedParam`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NestedParam) -> bool`
+
+
 ## Module `server`
 
 ### `server::Engine`
@@ -455,18 +504,18 @@ Order of the day, month and year parts when a string is converted to a date.
 - `Myd` - `myd`.
 - `Dym` - `dym`.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> DateFormat`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DateFormat) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateFormat`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> DateFormat`
 
 
 
@@ -640,6 +689,39 @@ last `done()`, 0 otherwise.
 - `env_change`: A change of the session environment ([MS-TDS] 2.2.7 ENVCHANGE).
 - `return_value`: The value of an OUTPUT parameter of an RPC ([MS-TDS] 2.2.7 RETURNVALUE).
 - `return_status`: The return status of a stored procedure ([MS-TDS] 2.2.7 RETURNSTATUS).
+- `done_in_proc`: A statement ends inside a nested batch or a procedure ([MS-TDS] 2.2.7 DONEINPROC).
+- `done_proc`: The nested batch or procedure ends: DONEPROC after the last DONEINPROC
+
+
+
+### `sink::TdsSink`
+
+*Struct*
+
+The `ResultSink` of a TDS connection: turns every call into a `Token` and sends it to
+the connection task through a bounded channel.
+
+The sender is owned by the sink and dropped with it, so the receiver sees the end of
+the channel exactly when the request is over: the connection task needs no other
+signal.
+
+**Methods:**
+
+- `fn new(tx: mpsc::Sender<Token>) -> Self` - A sink for a SQL batch: `done()` emits `Token::Done`.
+
+**Trait Implementations:**
+
+- **ResultSink**
+  - `fn columns(self: & mut Self, cols: &[ColumnMeta]) -> SqlResult<()>`
+  - `fn row(self: & mut Self, row: &[Value]) -> SqlResult<()>`
+  - `fn done(self: & mut Self, rowcount: Option<u64>, more: bool) -> SqlResult<()>`
+  - `fn done_in_proc(self: & mut Self, rowcount: Option<u64>, more: bool) -> SqlResult<()>`
+  - `fn done_proc(self: & mut Self, rowcount: Option<u64>) -> SqlResult<()>`
+  - `fn info(self: & mut Self, msg: &InfoMessage) -> SqlResult<()>`
+  - `fn error(self: & mut Self, err: &SqlError) -> SqlResult<()>`
+  - `fn env_change(self: & mut Self, change: &EnvChange) -> SqlResult<()>`
+  - `fn return_value(self: & mut Self, name: &str, ty: &TypeInfo, value: &Value) -> SqlResult<()>`
+  - `fn return_status(self: & mut Self, status: i32) -> SqlResult<()>`
 
 
 ## Module `state`
@@ -662,12 +744,12 @@ spelled another way closes what an `ON` opened (`set_options.rs`,
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IdentityInsertTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 
 
 
@@ -707,9 +789,9 @@ Not held here yet: the batch variables.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionState) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SessionState`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionState) -> bool`

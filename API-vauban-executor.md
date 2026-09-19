@@ -68,6 +68,7 @@ The two index statements are routed from the same `Ddl` match to `ddl_index.rs`:
 | `ddl_options.rs`, `ddl_alter.rs` | `ALTER DATABASE ... SET`, `ALTER TABLE` |
 | `dml/` | `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE TABLE` (`dml/mod.rs`) |
 | `control.rs` | variables and the control of flow |
+| `execute.rs` | `EXECUTE`: arguments evaluated, hand-off to the session |
 | `txn_exec.rs` | the transaction statements and the frame around each statement |
 | `locking.rs` | reading and writing under locks |
 | `tests/exec_shape.rs` | the names `session` compiles against |
@@ -91,6 +92,25 @@ The two index statements are routed from the same `Ddl` match to `ddl_index.rs`:
 ## Module `vauban_executor`
 
 **vauban_executor**
+
+
+
+### `execute_bound`
+
+*Function*
+
+Evaluates one bound `EXECUTE` and answers what the session runs next.
+
+The entry point until the planner carries `Execute` on [`PhysicalStatement`]: nothing
+is handed to `sink`.
+
+## Errors
+
+As [`execute`].
+
+```rust
+fn execute_bound(stmt: &vauban_binder::BoundExecute, ctx: & mut ExecContext, _sink: & mut dyn RowSink) -> vauban_errors::SqlResult<ExecOutcome>
+```
 
 
 
@@ -805,6 +825,29 @@ Where the join stands between two `next()` calls.
 
 ## Module `row`
 
+### `row::EvaluatedExecArg`
+
+*Struct*
+
+One argument of an `EXECUTE`, evaluated and ready for the session.
+
+**Fields:**
+- `name: Option<String>` - The parameter name for a named argument; `None` for a positional one.
+- `value: Option<(vauban_types::Value, vauban_types::TypeInfo)>` - The value and its type, or `None` for `DEFAULT`.
+- `output: bool` - `OUTPUT` was written on this argument.
+- `output_variable: Option<String>` - For an `OUTPUT` argument, the caller's variable (`@o` in `@o OUTPUT`).
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> EvaluatedExecArg`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
 ### `row::ExecOutcome`
 
 *Enum*
@@ -826,6 +869,8 @@ error that ends the batch, not the statement alone.
 - `Continue` - `CONTINUE`, to the next iteration of the enclosing `WHILE`.
 - `Cancelled` - The caller raised the cancellation token and the statement stopped.
 - `BatchAbort(vauban_errors::SqlError)` - An error whose scope is the whole batch.
+- `CallProcedure{ name: String, args: Vec<EvaluatedExecArg>, return_into: Option<String>, line: u32 }` - A stored procedure call, with its arguments evaluated. The session resolves the
+- `RunDynamic{ text: String, line: u32 }` - T-SQL text to run dynamically. The session parses and executes it.
 
 **Trait Implementations:**
 

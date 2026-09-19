@@ -212,6 +212,7 @@ their tests.
 - `fn parameter_not_supplied(query: &str, parameter: &str) -> Self` - Error 8178, severity 16, state 1: the parameter list of `sp_executesql` declares
 - `fn prepared_statement_not_found(handle: i64) -> Self` - Error 8179, severity 16, state 4: `handle` names no prepared statement of this session.
 - `fn statement_could_not_be_prepared() -> Self` - Error 8180, severity 16, state 1: the statement given to `sp_prepare` or
+- `fn exec_procedure_name_not_character() -> Self` - Error 8199, severity 16, state 1 (`DECLARE @t int; EXEC @t;`): `EXECUTE` names a
 - `fn object_missing_in_database(object: &str, database: &str) -> Self` - Error 15009, severity 16, state 1: `object` does not exist in `database`.
 - `fn help_database_not_found(database: &str) -> Self` - Error 15010, severity 16, state 1: `sp_helpdb` names a database that does not exist.
 - `fn conversion_failed(from: &str, value: &str, to: &str) -> Self` - Error 245, severity 16, state 1: an implicit or
