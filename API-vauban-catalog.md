@@ -867,6 +867,7 @@ slice (unit test `an_empty_snapshot_resolves_nothing`).
 
 - `fn database(self: &Self, name: &str) -> Option<&DatabaseMeta>` - The database named `name`, `None` when the name matches no database.
 - `fn database_by_id(self: &Self, id: vauban_storage::DbId) -> Option<&DatabaseMeta>` - The database of identifier `id`, `None` when this snapshot holds no such database.
+- `fn schema_name(self: &Self, schema_id: i32) -> Option<String>` - The name of the schema of identifier `schema_id`, `None` when no schema carries that
 - `fn resolve_object(self: &Self, db: &str, schema: Option<&str>, name: &str, default_schema: &str) -> Option<&ObjectMeta>` - The object named by one to three parts, `None` when the name resolves to nothing.
 - `fn table(self: &Self, id: ObjectId) -> Option<&crate::meta::TableMeta>` - The table of identifier `id`, `None` when `id` is not a table of this snapshot.
 - `fn table_by_storage(self: &Self, storage_id: vauban_storage::TableId) -> Option<&TableMeta>` - The table whose storage identifier is `storage_id`, `None` when no table of this
