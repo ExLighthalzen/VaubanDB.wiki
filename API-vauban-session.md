@@ -29,6 +29,8 @@ crates are synchronous and run on the blocking pool.
 - [`cancel`](#module-cancel)
 - [`login`](#module-login)
 - [`nested`](#module-nested)
+- [`prepared`](#module-prepared)
+- [`rpc`](#module-rpc)
 - [`server`](#module-server)
 - [`server::Engine`](#methods-of-serverengine)
 - [`server::Server`](#methods-of-serverserver)
@@ -139,83 +141,17 @@ The state and the execution of one connection after its login.
 
 **Methods:**
 
+- `fn run_nested(self: & mut Self, text: &str, params: &[NestedParam], sink: & mut dyn ResultSink) -> SqlResult<NestedOutcome>` - Runs `text` like the body of `sp_executesql`: a fresh variable scope filled from
+- `fn run_rpc(self: & mut Self, rpc: &Rpc, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs an RPC ([MS-TDS] 2.2.6.6). Same contract as [`super::batch::Session::run_batch`].
 - `fn new(engine: Arc<Engine>, state: SessionState) -> Self` - Wraps the state built at login with the shared engine.
 - `fn state(self: &Self) -> &SessionState` - The state of the session (SPID, database, `SET` options…).
 - `fn cancel_handle(self: &Self) -> CancelHandle` - A handle that cancels the running request (ATTENTION).
 - `fn run_batch(self: & mut Self, text: &str, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs a SQL batch ([MS-TDS] 2.2.6.7): one DONE per statement, in order, `more` set on
-- `fn run_rpc(self: & mut Self, rpc: &Rpc, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs an RPC ([MS-TDS] 2.2.6.6). Same contract as [`run_batch`](Self::run_batch).
-- `fn run_nested(self: & mut Self, text: &str, params: &[NestedParam], sink: & mut dyn ResultSink) -> SqlResult<NestedOutcome>` - Runs `text` like the body of `sp_executesql`: a fresh variable scope filled from
 
 **Trait Implementations:**
 
 - **Drop**
   - `fn drop(self: & mut Self)` - Rolls back a transaction the connection left open and gives locks back through
-
-
-
-### `batch::SystemProcedureColumn`
-
-*Struct*
-
-One column returned by a registered system procedure.
-
-**Fields:**
-- `name: String` - Column name sent in COLMETADATA.
-- `ty: vauban_types::TypeInfo` - SQL type, nullability and collation sent in COLMETADATA.
-
-**Traits:** Eq
-
-**Trait Implementations:**
-
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SystemProcedureColumn) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SystemProcedureColumn`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-
-
-
-### `batch::SystemProcedureDispatcher`
-
-*Type Alias*: `fn(...)`
-
-Function registered by `vauban-compat` at process start-up.
-
-
-
-### `batch::SystemProcedureResult`
-
-*Struct*
-
-Result of a system procedure, independent of TDS and [`ResultSink`].
-
-**Fields:**
-- `columns: Vec<SystemProcedureColumn>` - Metadata of the procedure's single result set.
-- `rows: Vec<Vec<vauban_types::Value>>` - Rows of that result set.
-- `return_status: i32` - RETURNSTATUS value emitted after the rows.
-
-**Trait Implementations:**
-
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SystemProcedureResult) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SystemProcedureResult`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-
-
-
-### `batch::register_system_procedure_dispatcher`
-
-*Function*
-
-Registers the compatibility-layer dispatcher without introducing a `session → compat`
-dependency cycle. Repeated registration is harmless, like the function registry.
-
-```rust
-fn register_system_procedure_dispatcher(dispatcher: SystemProcedureDispatcher)
-```
 
 
 ## Methods of `batch::Session`
@@ -253,12 +189,12 @@ the same flag.
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> CancelHandle`
 - **Clone**
   - `fn clone(self: &Self) -> CancelHandle`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> CancelHandle`
 
 
 ## Module `login`
@@ -330,12 +266,12 @@ What a nested batch leaves behind once its tokens are sent.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NestedOutcome) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> NestedOutcome`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &NestedOutcome) -> bool`
 
 
 
@@ -353,12 +289,142 @@ One parameter of a nested batch, declared before the text is bound.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NestedParam) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> NestedParam`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Module `prepared`
+
+### `prepared::PreparedStatements`
+
+*Struct*
+
+Per-session table of prepared handles. Handles start at 1 and are not reused.
+
+
+## Module `rpc`
+
+### `rpc::ProcAction`
+
+*Enum*
+
+What the session should do after a system procedure has been resolved.
+
+**Variants:**
+- `ExecuteSql{ statement: String, params: Vec<ProcParam> }` - `sp_executesql`: run a statement with bound parameters.
+- `Prepare{ statement: String, params: Vec<vauban_parser::ParameterDeclaration>, handle_arg: usize, execute_with: Option<Vec<ProcParam>> }` - `sp_prepare` or `sp_prepexec`: prepare a handle, optionally executing once.
+- `Execute{ handle: i32, params: Vec<ProcParam> }` - `sp_execute`: run a prepared handle with new parameter values.
+- `Unprepare{ handle: i32 }` - `sp_unprepare`: drop a prepared handle.
+- `Template{ sql: String, params: Vec<ProcParam> }` - Catalog procedure template (T-SQL batch on the current database).
+- `Static{ columns: Vec<StaticResultColumn>, rows: Vec<Vec<vauban_types::Value>> }` - Static result set, such as `sp_datatype_info_100`.
+- `Refuse(vauban_errors::SqlError)` - Known procedure deliberately refused (for example cursor RPCs).
+
+**Trait Implementations:**
+
 - **PartialEq**
-  - `fn eq(self: &Self, other: &NestedParam) -> bool`
+  - `fn eq(self: &Self, other: &ProcAction) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ProcAction`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `rpc::ProcArg`
+
+*Struct*
+
+One argument of a system procedure call, as the session received it.
+
+**Generic Parameters:**
+- 'a
+
+**Fields:**
+- `name: Option<&'a str>` - Parameter name when the call used `@name = value`.
+- `ty: &'a vauban_types::TypeInfo` - Declared type of the argument.
+- `value: &'a vauban_types::Value` - Argument value.
+- `output: bool` - True when the RPC marked the parameter as output.
+- `default: bool` - True when the RPC marked the parameter as default.
+
+**Traits:** Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcArg<'a>) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ProcArg<'a>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `rpc::ProcParam`
+
+*Struct*
+
+One bound parameter of dynamic SQL, ready for the session to execute.
+
+**Fields:**
+- `name: String` - Parameter name, `@` included.
+- `ty: vauban_types::TypeInfo` - Declared type.
+- `value: vauban_types::Value` - Bound value.
+- `output: bool` - True when the declaration or the call marked the parameter `OUTPUT`.
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcParam) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ProcParam`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `rpc::StaticResultColumn`
+
+*Struct*
+
+One column of a static procedure result set.
+
+**Fields:**
+- `name: String` - Column name sent in COLMETADATA.
+- `ty: vauban_types::TypeInfo` - SQL type, nullability and collation sent in COLMETADATA.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> StaticResultColumn`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &StaticResultColumn) -> bool`
+
+
+
+### `rpc::SystemProcedureResolver`
+
+*Type Alias*: `fn(...)`
+
+Function registered by `vauban-compat` at process start-up.
+
+
+
+### `rpc::register_system_procedure_resolver`
+
+*Function*
+
+Registers the compatibility-layer resolver without introducing a `session → compat`
+dependency cycle. Repeated registration is harmless, like the function registry.
+
+```rust
+fn register_system_procedure_resolver(resolver: SystemProcedureResolver)
+```
 
 
 ## Module `server`
@@ -508,14 +574,14 @@ Order of the day, month and year parts when a string is converted to a date.
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> DateFormat`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DateFormat) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateFormat`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> DateFormat`
 
 
 
@@ -780,6 +846,7 @@ Not held here yet: the batch variables.
 - `edition: String` - `SERVERPROPERTY('Edition')` for this instance.
 - `server_name: String` - Name this instance answers to `@@SERVERNAME` and `SERVERPROPERTY('ServerName')`,
 - `identity_insert: Option<IdentityInsertTable>` - Table whose identity column currently accepts an explicit value, or no table.
+- `prepared: crate::prepared::PreparedStatements` - Handles allocated by `sp_prepare` / `sp_prepexec` on this connection.
 
 **Methods:**
 

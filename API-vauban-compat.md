@@ -11,7 +11,9 @@ ODBC type-info procedure `sp_datatype_info_100`. The version constants
 ## Contents
 
 - [`vauban_compat`](#module-vauban_compat)
+- [`procedures`](#module-procedures)
 - [`sp_datatype_info`](#module-sp_datatype_info)
+- [`special_procs`](#module-special_procs)
 
 ## Module `vauban_compat`
 
@@ -31,12 +33,12 @@ Result of a compatibility procedure, before `session` turns it into TDS tokens.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SystemProcResult) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SystemProcResult`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SystemProcResult) -> bool`
 
 
 
@@ -76,6 +78,81 @@ fn register_functions()
 ```
 
 
+## Module `procedures`
+
+### `procedures::ProcAction`
+
+*Enum*
+
+What the session should do after a system procedure has been resolved.
+
+**Variants:**
+- `ExecuteSql{ statement: String, params: Vec<ProcParam> }` - `sp_executesql`: run a statement with bound parameters.
+- `Prepare{ statement: String, params: Vec<vauban_parser::ParameterDeclaration>, handle_arg: usize, execute_with: Option<Vec<ProcParam>> }` - `sp_prepare` or `sp_prepexec`: prepare a handle, optionally executing once.
+- `Execute{ handle: i32, params: Vec<ProcParam> }` - `sp_execute`: run a prepared handle with new parameter values.
+- `Unprepare{ handle: i32 }` - `sp_unprepare`: drop a prepared handle.
+- `Template{ sql: String, params: Vec<ProcParam> }` - Catalog procedure template (T-SQL batch on the current database).
+- `Static{ columns: Vec<crate::sp_datatype_info::ResultColumn>, rows: Vec<Vec<vauban_types::Value>> }` - Static result set, such as `sp_datatype_info_100`.
+- `Refuse(vauban_errors::SqlError)` - Known procedure deliberately refused (for example cursor RPCs).
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcAction) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ProcAction`
+
+
+
+### `procedures::ProcParam`
+
+*Struct*
+
+One bound parameter of dynamic SQL, ready for the session to execute.
+
+**Fields:**
+- `name: String` - Parameter name, `@` included.
+- `ty: vauban_types::TypeInfo` - Declared type.
+- `value: vauban_types::Value` - Bound value.
+- `output: bool` - True when the declaration or the call marked the parameter `OUTPUT`.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> ProcParam`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcParam) -> bool`
+
+
+
+### `procedures::normalize_procedure_name`
+
+*Function*
+
+Normalises a procedure name: strips brackets, keeps the last name part, lowercases.
+
+```rust
+fn normalize_procedure_name(name: &str) -> String
+```
+
+
+
+### `procedures::resolve_system_procedure`
+
+*Function*
+
+Resolves a system procedure call into an action, an argument error, or `None` when the
+name is unknown (the session answers 2812).
+
+```rust
+fn resolve_system_procedure(name: &str, args: &[ProcArg]) -> Option<vauban_errors::SqlResult<ProcAction>>
+```
+
+
 ## Module `sp_datatype_info`
 
 ### `sp_datatype_info::ResultColumn`
@@ -92,10 +169,10 @@ One result column, without any dependency on the TDS or session layers.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ResultColumn`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResultColumn) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ResultColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
@@ -113,12 +190,12 @@ The single result set returned by `sp_datatype_info_100`.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResultSetData) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResultSetData`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -134,3 +211,33 @@ version, so the argument is accepted and deliberately ignored.
 ```rust
 fn sp_datatype_info_100(data_type: i32, _odbc_ver: i32) -> ResultSetData
 ```
+
+
+## Module `special_procs`
+
+### `special_procs::ProcArg`
+
+*Struct*
+
+One argument of a system procedure call, as the session received it.
+
+**Generic Parameters:**
+- 'a
+
+**Fields:**
+- `name: Option<&'a str>` - Parameter name when the call used `@name = value`.
+- `ty: &'a vauban_types::TypeInfo` - Declared type of the argument.
+- `value: &'a vauban_types::Value` - Argument value.
+- `output: bool` - True when the RPC marked the parameter as output.
+- `default: bool` - True when the RPC marked the parameter as default.
+
+**Traits:** Copy
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> ProcArg<'a>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcArg<'a>) -> bool`
