@@ -15,6 +15,7 @@ crates are synchronous and run on the blocking pool.
 | `state.rs`, `set_options.rs` | per-session state and `SET` options |
 | `sink.rs` | `ResultSink` and its TDS implementation |
 | `batch.rs`, `fake_engine.rs` | batch and RPC dispatch, the `WAITFOR DELAY` fallback |
+| `statements.rs` | span, fragment and line of one statement inside the text it sits in |
 | `cancel.rs` | ATTENTION handling |
 | `disconnect.rs` | connection teardown and ATTENTION cleanup |
 | `eval_context.rs` | `EvalContext` of the session for `sysfn` |
