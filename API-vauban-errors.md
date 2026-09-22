@@ -186,10 +186,6 @@ their tests.
 
 **Methods:**
 
-- `fn new<impl Into<String>>(number: u32, severity: u8, state: u8, message: impl Trait) -> Self` - Builds an error with `line` set to `0` and no `procedure`.
-- `fn with_line(self: Self, line: u32) -> Self` - Sets the 1-based line in the batch that raised the error.
-- `fn with_procedure<impl Into<String>>(self: Self, name: impl Trait) -> Self` - Sets the name of the stored procedure or trigger that raised the error.
-- `fn batch_scope(self: &Self) -> crate::BatchErrorScope` - What this error stops when it is raised during statement execution.
 - `fn incorrect_syntax_near(token: &str, line: u32) -> Self` - Error 102, severity 15, state 1: the parser met an
 - `fn invalid_object_name(name: &str) -> Self` - Error 208, severity 16, state 1: a table, view or
 - `fn parameters_supplied_to_non_function(name: &str) -> Self` - Error 215, severity 16, state 1: arguments were supplied to an object that is not
@@ -255,6 +251,7 @@ their tests.
 - `fn not_a_recognized_name(name: &str, kind: &str) -> Self` - Error 195, severity 15, state 10 (`SELECT NO_SUCH_FN(1);`): a name used as a
 - `fn invalid_operand_type(ty: &str, operator: &str) -> Self` - Error 8117, severity 16, state 1 (`SELECT ~CAST(1.5 AS float);`): an operator has no
 - `fn break_without_while() -> Self` - Error 135, severity 15, state 1 (`BREAK;` outside a `WHILE`): a BREAK statement
+- `fn goto_label_not_declared(label: &str) -> Self` - Error 133, severity 15, state 1 (`GOTO skipit;` in a batch whose labels do not
 - `fn continue_without_while() -> Self` - Error 136, severity 15, state 1 (`CONTINUE;` outside a `WHILE`): a CONTINUE
 - `fn non_boolean_expression(near: &str) -> Self` - Error 4145, severity 15, state 1 (`IF 1 SELECT 1;`): a place that requires a
 - `fn return_with_value_outside_procedure() -> Self` - Error 178, severity 15, state 1 (`RETURN 1;` outside a procedure): a RETURN
@@ -396,15 +393,19 @@ their tests.
 - `fn cannot_open_login_database(requested: &str, default_database: &str) -> Self` - Error 4063, severity 11, state 1: the login asked for a database it cannot open and
 - `fn derived_table_more_columns_than_column_list(alias: &str) -> Self` - Error 8158, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c, 2 AS d) AS t(x);`):
 - `fn derived_table_fewer_columns_than_column_list(alias: &str) -> Self` - Error 8159, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c) AS t(x, y);`):
+- `fn new<impl Into<String>>(number: u32, severity: u8, state: u8, message: impl Trait) -> Self` - Builds an error with `line` set to `0` and no `procedure`.
+- `fn with_line(self: Self, line: u32) -> Self` - Sets the 1-based line in the batch that raised the error.
+- `fn with_procedure<impl Into<String>>(self: Self, name: impl Trait) -> Self` - Sets the name of the stored procedure or trigger that raised the error.
+- `fn batch_scope(self: &Self) -> crate::BatchErrorScope` - What this error stops when it is raised during statement execution.
 
 **Traits:** Eq, Error
 
 **Trait Implementations:**
 
-- **From**
-  - `fn from(err: InternalError) -> Self`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SqlError) -> bool`
+- **From**
+  - `fn from(err: InternalError) -> Self`
 - **Clone**
   - `fn clone(self: &Self) -> SqlError`
 - **Debug**

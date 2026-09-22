@@ -310,16 +310,16 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> PhysicalJoinKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
 - **From**
   - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
-- **Clone**
-  - `fn clone(self: &Self) -> PhysicalJoinKind`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -419,9 +419,12 @@ evaluated outside a plan has no operator to hang one on.
 - `Break` - `BREAK`.
 - `Continue` - `CONTINUE`.
 - `Return(Option<vauban_binder::BoundExpr>)` - `RETURN [e]`, the expression being `None` for a bare `RETURN`.
+- `Goto{ label: String }` - `GOTO label`, the name carried across from the bound statement: there is nothing to
+- `Label{ name: String }` - `label:`, carried across from the bound statement. Runs nothing.
 - `Print(vauban_binder::BoundExpr)` - `PRINT e`.
 - `Transaction(vauban_binder::TxnStatement)` - `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVE TRANSACTION`.
 - `Execute(vauban_binder::BoundExecute)` - `EXECUTE`, carried across from the bound statement.
+- `Deferred(Box<vauban_binder::DeferredStatement>)` - A statement of a branch or of a loop body left unbound, carried across from the
 
 **Trait Implementations:**
 

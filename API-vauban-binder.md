@@ -244,16 +244,19 @@ compilation of the consumers of the workspace.
 - `Break` - `BREAK`..
 - `Continue` - `CONTINUE`..
 - `Return(Option<BoundExpr>)` - `RETURN [e]`, the expression being `None` for a bare `RETURN`..
+- `Goto{ label: String }` - `GOTO label`: the transfer of control to the label of that name..
+- `Label{ name: String }` - `label:`, the target of a `GOTO`. Runs nothing..
 - `Print(BoundExpr)` - `PRINT e`..
 - `Execute(crate::execute::BoundExecute)` - `EXECUTE`: a procedure call or a text, with its arguments.
 - `Transaction(TxnStatement)` - `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVE TRANSACTION`..
+- `Deferred(Box<DeferredStatement>)` - A statement of a branch or of a loop body that names a table the catalogue does not
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundStatement`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundStatement`
 
 
 
@@ -298,10 +301,10 @@ have the name and the type to print without a catalogue.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ColumnBinding`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnBinding`
 
 
 
@@ -327,14 +330,14 @@ The AST keeps the form the user wrote, the bound plan keeps the meaning: `!<` be
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &CompareOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> CompareOp`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -366,6 +369,32 @@ with the others, is decided where the statement runs.
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> DdlStatement`
+
+
+
+### `bound::DeferredStatement`
+
+*Struct*
+
+A statement kept as it was parsed, with what binding it takes besides the catalogue.
+
+The fields are the parts of a [`BindContext`](crate::BindContext) that the text alone
+cannot give back: whoever binds it later supplies the catalogue of that moment and the
+variables in scope, and reads the rest here.
+
+**Fields:**
+- `text: std::sync::Arc<str>` - Text the spans of `statement` index into, so an error carries the line and the
+- `statement: Box<vauban_parser::Statement>` - The statement, as the parser built it.
+- `database: String` - Current database when the enclosing statement was bound.
+- `default_schema: String` - Default schema when the enclosing statement was bound.
+- `line: u32` - Line the first binding attempt reported, put on a later error whose own line is 0.
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> DeferredStatement`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -430,18 +459,18 @@ into another shape without the plan saying `Right`.
 - `Full` - Keeps the unpaired rows of both inputs too, padded with `NULL` on the other side.
 - `Cross` - Pairs each row of the left input with each row of the right: `CROSS JOIN`, and the
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> JoinKind`
 - **PartialEq**
   - `fn eq(self: &Self, other: &JoinKind) -> bool`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Clone**
+  - `fn clone(self: &Self) -> JoinKind`
 
 
 
@@ -861,14 +890,14 @@ What a resolved name turned out to be.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTableKind`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -899,6 +928,8 @@ value.
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> SessionOptions`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
@@ -907,8 +938,6 @@ value.
   - `fn default() -> Self`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SessionOptions) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SessionOptions`
 
 
 
@@ -994,15 +1023,15 @@ One argument of an `EXECUTE`.
 
 **Fields:**
 - `name: Option<String>` - The parameter name, `@` included, for a named argument; `None` for a positional one.
-- `value: Option<crate::bound::BoundExprKind>` - The value: a bound constant or variable, or `None` for `DEFAULT`, which keeps no
+- `value: Option<crate::bound::BoundExpr>` - The value: a bound constant or variable, with the type binding inferred for it, or
 - `output: bool` - `OUTPUT` was written.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExecArg`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1019,10 +1048,10 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExecTarget`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1040,10 +1069,10 @@ An `EXECUTE`, bound.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExecute`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `statement`
@@ -1102,14 +1131,14 @@ statement is being bound.
 
 **Trait Implementations:**
 
+- **VariableScope**
+  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
 - **Clone**
   - `fn clone(self: &Self) -> BatchVariables`
 - **Default**
   - `fn default() -> BatchVariables`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **VariableScope**
-  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
 
 
 ## Methods of `variables::BatchVariables`

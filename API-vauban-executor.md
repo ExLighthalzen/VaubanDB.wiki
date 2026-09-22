@@ -868,7 +868,7 @@ What one executed statement answers.
 
 A `SELECT` produces `Rows`, with the number of rows the sink received. `NoRows` is
 the answer of the statements without a result set (`USE`, DDL). The outcomes of the
-control flow (`Return`, `Break`, `Continue`) are declared for the statements that
+control flow (`Return`, `Break`, `Continue`, `Goto`) are declared for the statements that
 produce them; `Cancelled` is what a statement answers once the caller raised its
 token, and it is not an error: no number is attached to it. `BatchAbort` carries an
 error that ends the batch, not the statement alone.
@@ -879,6 +879,7 @@ error that ends the batch, not the statement alone.
 - `Return(i32)` - `RETURN`, with its value.
 - `Break` - `BREAK`, out of the enclosing `WHILE`.
 - `Continue` - `CONTINUE`, to the next iteration of the enclosing `WHILE`.
+- `Goto(String)` - `GOTO`, with the label it named: the statement stops, and so does each statement
 - `Cancelled` - The caller raised the cancellation token and the statement stopped.
 - `BatchAbort(vauban_errors::SqlError)` - An error whose scope is the whole batch.
 - `CallProcedure{ name: String, database: Option<String>, args: Vec<EvaluatedExecArg>, return_into: Option<String>, line: u32 }` - A stored procedure call, with its arguments evaluated. The session resolves the
