@@ -221,6 +221,31 @@ the index key, with the same meaning as in `storage`.
 
 
 
+### `physical::PhysicalDeclaration`
+
+*Struct*
+
+One variable of a [`PhysicalStatement::Declare`], with the plans of the subqueries its
+initial value holds.
+
+The three fields the binder wrote are carried across unchanged; `subplans` is what
+planning adds.
+
+**Fields:**
+- `name: String` - The name, `@` included, as written.
+- `ty: vauban_types::TypeInfo` - The declared type, nullability and collation included.
+- `value: Option<vauban_binder::BoundExpr>` - The initial value, already converted to `ty`; `None` for a `DECLARE` written
+- `subplans: Vec<SubPlan>` - One plan per subquery `value` holds, in the order
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> PhysicalDeclaration`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
 ### `physical::PhysicalDelete`
 
 *Struct*
@@ -285,16 +310,16 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
 - **From**
   - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
 - **Clone**
   - `fn clone(self: &Self) -> PhysicalJoinKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
 
 
 
@@ -371,9 +396,11 @@ One variant per variant of [`BoundStatement`](vauban_binder::BoundStatement).
 Deliberately **not** `#[non_exhaustive]`: adding a variant must break the compilation
 of the consumers rather than pass unnoticed.
 
-The variants that carry no relational plan — DDL, `USE`, `DECLARE`, the transaction
-statements — hold the payload the binder built, unchanged: planning has nothing to
-choose for them, and `plan.rs` moves them across.
+The variants that carry no relational plan — DDL, `USE`, the transaction statements —
+hold the payload the binder built, unchanged: planning has nothing to choose for them,
+and `plan.rs` moves them across. A `DECLARE` and a `SET` carry, beside that payload,
+the plan of each subquery their expression holds ([`SubPlan`]), since an expression
+evaluated outside a plan has no operator to hang one on.
 
 **Variants:**
 - `Query(PhysicalPlan)` - A `SELECT` and its physical plan.
@@ -383,8 +410,9 @@ choose for them, and `plan.rs` moves them across.
 - `SelectInto(PhysicalSelectInto)` - `SELECT … INTO`.
 - `Update(PhysicalUpdate)` - `UPDATE`. Not produced yet.
 - `Delete(PhysicalDelete)` - `DELETE`. Not produced yet.
-- `SetVariable{ name: String, value: vauban_binder::BoundExpr }` - `SET @x = e`, the assignment of one variable.
-- `Declare(Vec<vauban_binder::BoundDeclaration>)` - `DECLARE @a int, @b varchar(10) = 'x'`, in the order the declarations were written.
+- `SetVariable{ name: String, value: vauban_binder::BoundExpr, subplans: Vec<SubPlan> }` - `SET @x = e`, the assignment of one variable.
+- `SelectAssign{ input: PhysicalPlan, assignments: Vec<(String, vauban_binder::BoundExpr)> }` - `SELECT @x = a, @y = b FROM t …`, the assignment of variables from the rows of a
+- `Declare(Vec<PhysicalDeclaration>)` - `DECLARE @a int, @b varchar(10) = 'x'`, in the order the declarations were written.
 - `If{ condition: vauban_binder::BoundExpr, then_: Box<PhysicalStatement>, else_: Option<Box<PhysicalStatement>> }` - `IF p stmt [ELSE stmt]`, both branches planned.
 - `While{ condition: vauban_binder::BoundExpr, body: Box<PhysicalStatement> }` - `WHILE p stmt`, body planned.
 - `Block(Vec<PhysicalStatement>)` - `BEGIN … END`, the statements planned in the order they were written.

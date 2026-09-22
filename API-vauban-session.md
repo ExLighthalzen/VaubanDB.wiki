@@ -261,8 +261,8 @@ What a nested batch leaves behind once its tokens are sent.
 
 **Fields:**
 - `outputs: Vec<(String, vauban_types::Value)>` - Final values of the `output` parameters, in declaration order.
-- `return_status: i32` - `RETURN` status, `0` when the text did not `RETURN`.
-- `rowcount: i64` - `@@ROWCOUNT` at the end of the nested text.
+- `return_status: i32` - `RETURN` status: the value of an explicit `RETURN`, `0` on a text that ran to its end
+- `rowcount: i64` - `@@ROWCOUNT` once the text is done: what its last executed statement left, unchanged
 - `failed: bool` - `true` when an error stopped the text before it finished.
 - `had_result_set: bool` - `true` when the nested text emitted at least one result set.
 
@@ -310,6 +310,29 @@ Per-session table of prepared handles. Handles start at 1 and are not reused.
 
 ## Module `rpc`
 
+### `rpc::DescribeKind`
+
+*Enum*
+
+Which of the two descriptions a [`ProcAction::Describe`] asks for.
+
+**Variants:**
+- `FirstResultSet` - Columns of the first result set of the batch.
+- `UndeclaredParameters` - Parameters the batch uses without declaring them.
+
+**Traits:** Copy, Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DescribeKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> DescribeKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
 ### `rpc::ProcAction`
 
 *Enum*
@@ -323,6 +346,7 @@ What the session should do after a system procedure has been resolved.
 - `Unprepare{ handle: i32 }` - `sp_unprepare`: drop a prepared handle.
 - `Template{ sql: String, params: Vec<ProcParam> }` - Catalog procedure template (T-SQL batch on the current database).
 - `Static{ columns: Vec<StaticResultColumn>, rows: Vec<Vec<vauban_types::Value>> }` - Static result set, such as `sp_datatype_info_100`.
+- `Describe{ statement: String, kind: DescribeKind, columns: Vec<StaticResultColumn> }` - A call that asks for the shape of a T-SQL batch instead of running it.
 - `Refuse(vauban_errors::SqlError)` - Known procedure deliberately refused (for example cursor RPCs).
 
 **Trait Implementations:**
@@ -576,14 +600,14 @@ Order of the day, month and year parts when a string is converted to a date.
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> DateFormat`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DateFormat) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateFormat`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> DateFormat`
 
 
 
@@ -643,14 +667,14 @@ before reparsing the following statement (`parse_options`).
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SetOptions) -> bool`
 - **Default**
   - `fn default() -> Self`
 - **Clone**
   - `fn clone(self: &Self) -> SetOptions`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SetOptions) -> bool`
 
 
 
@@ -812,12 +836,12 @@ spelled another way closes what an `ON` opened (`set_options.rs`,
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IdentityInsertTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 
 
 
@@ -858,9 +882,9 @@ Not held here yet: the batch variables.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionState) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SessionState`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionState) -> bool`

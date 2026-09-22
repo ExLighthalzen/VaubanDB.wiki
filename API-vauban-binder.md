@@ -103,10 +103,10 @@ One `WHEN … THEN …` arm of a bound `CASE`.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundCaseArm`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -147,10 +147,10 @@ A bound expression: what it is, what type it has, and where it was written.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExpr`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExpr`
 
 
 
@@ -189,10 +189,10 @@ conversion is materialised as a [`BoundExprKind::Convert`] node.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExprKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -294,6 +294,7 @@ have the name and the type to print without a catalogue.
 - `index: usize` - 0-based `ordinal` of the value in the row `storage` produces, which the executor
 - `name: String` - Name of the column, for the `COLMETADATA` of a `SELECT *` and for the messages of
 - `ty: vauban_types::TypeInfo` - Type of the column, nullability and collation included.
+- `depth: u8` - How many queries up the column lives: 0 for a column of the query that reads it,
 
 **Trait Implementations:**
 
@@ -504,14 +505,14 @@ A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &LogicalOp) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> LogicalOp`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LogicalOp) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> LogicalOp`
 
 
 
@@ -581,10 +582,10 @@ The columns a plan node produces, in order.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> OutputSchema`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -806,10 +807,14 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
 
 **Unit Struct**
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> NoVariables`
 - **PartialEq**
   - `fn eq(self: &Self, other: &NoVariables) -> bool`
 - **Clone**
@@ -818,10 +823,6 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **VariableScope**
   - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> NoVariables`
 
 
 
@@ -839,10 +840,10 @@ What [`CatalogView::resolve_table`] found behind a written name.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ResolvedTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ResolvedTable`
 
 
 
@@ -898,6 +899,8 @@ value.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
@@ -906,8 +909,6 @@ value.
   - `fn eq(self: &Self, other: &SessionOptions) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SessionOptions`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1101,14 +1102,14 @@ statement is being bound.
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
 - **Default**
   - `fn default() -> BatchVariables`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **VariableScope**
   - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
-- **Clone**
-  - `fn clone(self: &Self) -> BatchVariables`
 
 
 ## Methods of `variables::BatchVariables`

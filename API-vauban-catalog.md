@@ -275,7 +275,8 @@ What [`Catalog::alter_table`](crate::Catalog::alter_table) is asked to do.
 One variant per call: a statement that lists several changes is split by the binder.
 
 **Variants:**
-- `AddColumn{ column: Box<ColumnDef> }` - `ADD` a column with the same fields as [`ColumnDef`].
+- `AddColumn{ column: Box<ColumnDef>, default_name: Option<String> }` - `ADD` a column with the same fields as [`ColumnDef`].
+- `AddColumns{ columns: Vec<(Box<ColumnDef>, Option<String>)> }` - `ADD a …, b …, …`: several columns added by the same statement, each with the same
 - `DropColumn{ name: String }` - `DROP COLUMN`.
 - `AddConstraint{ constraint: Box<ConstraintDef> }` - `ADD CONSTRAINT` with the same shapes as [`ConstraintDef`].
 - `DropConstraint{ name: String }` - `DROP CONSTRAINT`.
@@ -284,12 +285,12 @@ One variant per call: a statement that lists several changes is split by the bin
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &AlterTable) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> AlterTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &AlterTable) -> bool`
 
 
 
@@ -369,12 +370,12 @@ The index [`Catalog::create_index`](crate::Catalog::create_index) is asked to cr
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexDef) -> bool`
 
 
 
@@ -445,10 +446,6 @@ the row, which is why [`ColumnMeta`](crate::ColumnMeta) carries `ordinal` as wel
 
 **Trait Implementations:**
 
-- **Ord**
-  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
-- **PartialOrd**
-  - `fn partial_cmp(self: &Self, other: &ColumnId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnId) -> bool`
 - **Clone**
@@ -459,6 +456,10 @@ the row, which is why [`ColumnMeta`](crate::ColumnMeta) carries `ordinal` as wel
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ColumnId(7)` gives `7`).
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &ColumnId) -> $crate::option::Option<$crate::cmp::Ordering>`
 
 
 
@@ -480,12 +481,6 @@ in this crate assigns one yet.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Ord**
-  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
-- **Clone**
-  - `fn clone(self: &Self) -> ObjectId`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Display**
@@ -494,6 +489,12 @@ in this crate assigns one yet.
   - `fn partial_cmp(self: &Self, other: &ObjectId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectId) -> bool`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
+- **Clone**
+  - `fn clone(self: &Self) -> ObjectId`
 
 
 ## Module `meta`
@@ -517,12 +518,12 @@ A column of a [`TableMeta`].
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
 
 
 
@@ -551,12 +552,12 @@ answering `OBJECT_NAME` for a table as for a constraint. The `FOREIGN KEY`, `CHE
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ConstraintMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 
 
 
@@ -577,12 +578,12 @@ A database, as `sys.databases` publishes it.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DatabaseMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DatabaseMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &DatabaseMeta) -> bool`
 
 
 
@@ -630,6 +631,8 @@ a row is a [`Decimal`](vauban_types::Decimal).
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Default**
   - `fn default() -> Self` - `IDENTITY(1, 1)`, the property of a bare `IDENTITY`.
 - **PartialEq**
@@ -638,8 +641,6 @@ a row is a [`Decimal`](vauban_types::Decimal).
   - `fn clone(self: &Self) -> IdentitySpec`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -661,12 +662,12 @@ An index, as `sys.indexes` publishes it.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
 
 
 
@@ -690,14 +691,14 @@ Procedures, functions and triggers are not stored yet.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ObjectKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -725,12 +726,12 @@ table answers `OBJECT_NAME` for a table as for a constraint.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ObjectMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ObjectMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ObjectMeta) -> bool`
 
 
 
@@ -752,14 +753,14 @@ resolution in `snapshot.rs`, which uses the collation of the database.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &QualifiedName) -> bool`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Clone**
   - `fn clone(self: &Self) -> QualifiedName`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &QualifiedName) -> bool`
 
 
 
@@ -824,12 +825,12 @@ A table, with its columns and its constraints.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableMeta) -> bool`
 
 
 ## Methods of `meta::SnapshotIsolationState`
@@ -874,16 +875,57 @@ slice (unit test `an_empty_snapshot_resolves_nothing`).
 - `fn view_definition(self: &Self, id: ObjectId) -> Option<&str>` - The T-SQL text of the view of identifier `id`, `None` when `id` is not a view.
 - `fn indexes_of(self: &Self, table: ObjectId) -> &[IndexMeta]` - The indexes of the table of identifier `table`, by increasing
 - `fn object_name(self: &Self, id: ObjectId) -> Option<QualifiedName>` - The three-part name of the object of identifier `id`, `None` when `id` names nothing.
+- `fn constraint_name(self: &Self, id: ObjectId) -> Option<QualifiedName>` - The three-part name of the `FOREIGN KEY`, `CHECK` or `DEFAULT` constraint of
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> CatalogSnapshot`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Methods of `snapshot::CatalogSnapshot`
+
+### `snapshot::CatalogSnapshot::indexes_of`
+
+*Function*
+
+The indexes of the table of identifier `table`, by increasing
+[`IndexId`](vauban_storage::IndexId).
+
+An empty slice for a table this snapshot holds that carries no index, for an
+identifier it does not hold and for an empty snapshot (`tests/snapshot.rs`,
+`indexes_of_an_unknown_table_is_empty`; unit test
+`an_empty_snapshot_resolves_nothing`).
+
+The index a `PRIMARY KEY` or a `UNIQUE` constraint is backed by is one of them, with
+`unique` set; for a clustered `PRIMARY KEY` its identifier is the one
+[`TableMeta::clustered`] carries, which is how a reader goes from the table to the
+metadata of its key (`tests/snapshot.rs`,
+`indexes_of_a_table_with_a_primary_key_has_its_index`,
+`indexes_of_after_create_index_has_two`).
+
+The [`IndexMeta`] are copied in when the snapshot is built, from the `IndexStore` of
+`index.rs` refreshed against `storage` (module documentation), so a snapshot keeps the
+answer it was built with. Two shapes that rule decides:
+
+- an index whose `DROP INDEX` is deferred to the `COMMIT` is out of a snapshot built
+  before that commit — `index.rs` marks the entry and `IndexStore::of_table` skips a
+  marked one — for the transaction that asked for the drop as for another one, while
+  `storage` still holds the index. A `ROLLBACK` clears the mark, and a snapshot built
+  afterwards carries the index again (`tests/snapshot.rs`,
+  `a_dropped_index_leaves_the_snapshot_after_commit`,
+  `a_rolled_back_drop_index_is_in_the_snapshot_again`);
+- an index follows its table: a table out of the snapshot answers here with an empty
+  slice, the indexes being read under the tables `TableStore::live` gives
+  (`tests/snapshot.rs`, `the_indexes_of_a_dropped_table_leave_with_it`).
+
+```rust
+fn indexes_of(self: &Self, table: ObjectId) -> &[IndexMeta]
+```
+
+
 
 ### `snapshot::CatalogSnapshot::resolve_object`
 

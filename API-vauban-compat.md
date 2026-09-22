@@ -11,6 +11,7 @@ ODBC type-info procedure `sp_datatype_info_100`. The version constants
 ## Contents
 
 - [`vauban_compat`](#module-vauban_compat)
+- [`describe_procs`](#module-describe_procs)
 - [`procedures`](#module-procedures)
 - [`sp_datatype_info`](#module-sp_datatype_info)
 - [`special_procs`](#module-special_procs)
@@ -78,6 +79,42 @@ fn register_functions()
 ```
 
 
+## Module `describe_procs`
+
+### `describe_procs::DescribeKind`
+
+*Enum*
+
+Which of the two descriptions a call asks for.
+
+**Variants:**
+- `FirstResultSet` - Columns of the first result set of the batch.
+- `UndeclaredParameters` - Parameters the batch uses without declaring them.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DescribeKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> DescribeKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `describe_procs::describe_columns`
+
+*Function*
+
+The result-set metadata of `kind`, in column order.
+
+```rust
+fn describe_columns(kind: DescribeKind) -> Vec<crate::sp_datatype_info::ResultColumn>
+```
+
+
 ## Module `procedures`
 
 ### `procedures::ProcAction`
@@ -92,17 +129,18 @@ What the session should do after a system procedure has been resolved.
 - `Execute{ handle: i32, params: Vec<ProcParam> }` - `sp_execute`: run a prepared handle with new parameter values.
 - `Unprepare{ handle: i32 }` - `sp_unprepare`: drop a prepared handle.
 - `Template{ sql: String, params: Vec<ProcParam> }` - Catalog procedure template (T-SQL batch on the current database).
+- `Describe{ statement: String, kind: crate::describe_procs::DescribeKind, columns: Vec<crate::sp_datatype_info::ResultColumn> }` - Describe a T-SQL batch without running it.
 - `Static{ columns: Vec<crate::sp_datatype_info::ResultColumn>, rows: Vec<Vec<vauban_types::Value>> }` - Static result set, such as `sp_datatype_info_100`.
 - `Refuse(vauban_errors::SqlError)` - Known procedure deliberately refused (for example cursor RPCs).
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ProcAction) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ProcAction`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -120,12 +158,12 @@ One bound parameter of dynamic SQL, ready for the session to execute.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcParam) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ProcParam`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ProcParam) -> bool`
 
 
 
@@ -134,6 +172,13 @@ One bound parameter of dynamic SQL, ready for the session to execute.
 *Function*
 
 Normalises a procedure name: strips brackets, keeps the last name part, lowercases.
+
+The parts this drops name a schema, a database and a server, and the resolution of a
+procedure ignores them: `sp_tables`, `sys.sp_tables` and `d.sys.sp_tables` reach the same
+entry (`tests/catalog_procs.rs`, `sys_prefix_normalises_for_sp_tables`,
+`a_three_part_exec_of_sp_tables_reads_the_named_database`). What the database part
+designates is decided by the caller, which runs the body it receives on that database
+(`tests/catalog_procs.rs`, `a_three_part_rpc_name_reads_the_named_database`).
 
 ```rust
 fn normalize_procedure_name(name: &str) -> String
@@ -190,12 +235,12 @@ The single result set returned by `sp_datatype_info_100`.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResultSetData) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResultSetData`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -235,9 +280,9 @@ One argument of a system procedure call, as the session received it.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProcArg<'a>) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ProcArg<'a>`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ProcArg<'a>) -> bool`

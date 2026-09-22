@@ -260,6 +260,7 @@ their tests.
 - `fn return_with_value_outside_procedure() -> Self` - Error 178, severity 15, state 1 (`RETURN 1;` outside a procedure): a RETURN
 - `fn cannot_find_data_type(position: u32, name: &str) -> Self` - Error 2715, severity 16, state 3 (`DECLARE @x foo;`): a declaration names a type
 - `fn cannot_find_data_type_in_table(position: u32, name: &str) -> Self` - Error 2715, severity 16, state 6 (`CREATE TABLE t_unknown (a foo);`): the column
+- `fn type_does_not_allow_length(position: u32, name: &str) -> Self` - Error 2716, severity 16 (`DECLARE @v sysname(10);`, state 3): a type with no
 - `fn must_declare_scalar_variable(name: &str) -> Self` - Error 137, severity 15, state 2 (`SELECT @x;`): a batch **reads** a variable it
 - `fn variable_already_declared(name: &str) -> Self` - Error 134, severity 15, state 1 (`DECLARE @x int; DECLARE @x int;`): a batch
 - `fn must_declare_scalar_variable_assigned(name: &str) -> Self` - Error 137, severity 15, state 1 (`SELECT @x = 1;`): a batch **assigns** a variable
@@ -396,20 +397,20 @@ their tests.
 - `fn derived_table_more_columns_than_column_list(alias: &str) -> Self` - Error 8158, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c, 2 AS d) AS t(x);`):
 - `fn derived_table_fewer_columns_than_column_list(alias: &str) -> Self` - Error 8159, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c) AS t(x, y);`):
 
-**Traits:** Error, Eq
+**Traits:** Eq, Error
 
 **Trait Implementations:**
 
 - **From**
   - `fn from(err: InternalError) -> Self`
-- **Display**
-  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SqlError) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SqlError`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 
 
 

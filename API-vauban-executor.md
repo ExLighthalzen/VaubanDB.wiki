@@ -309,8 +309,8 @@ cannot be raised. It is what a `SELECT` without `FROM` needs.
 - `fn with_cancel(self: Self, cancel: &'a CancelToken) -> Self` - The same context, plus the token the caller raises to stop the statement.
 - `fn with_session(self: Self, session: &'a  mut ExecSession) -> Self` - The same context, plus the session state the statement writes.
 - `fn cancelled(self: &Self) -> bool` - Whether the caller raised the token: the driving loop and the operators that
-- `fn push_outer(self: & mut Self, row: Row, bindings: Vec<ColumnBinding>)` - Pushes a row onto the outer-row stack for correlated joins: the row is visible
-- `fn pop_outer(self: & mut Self) -> Option<Row>` - Pops the outer row that [`ExecContext::push_outer`] pushed. The caller must match
+- `fn push_outer(self: & mut Self, row: Row, bindings: Vec<ColumnBinding>)` - Pushes a row onto the outer-row stack for a correlated join or a
+- `fn pop_outer(self: & mut Self) -> Option<Row>` - Pops the row that [`ExecContext::push_outer`] or [`ExecContext::push_query_row`]
 - `fn emit_info(self: & mut Self, message: InfoMessage)` - Queues an informational message for the sink. An operator has no sink of its own;
 - `fn session(self: & mut Self) -> SqlResult<& mut ExecSession>` - The session state, or the internal error 50000 when the caller built a context
 
@@ -433,9 +433,9 @@ fn emit_info(self: & mut Self, message: InfoMessage)
 
 *Function*
 
-Pops the outer row that [`ExecContext::push_outer`] pushed. The caller must match
-each push with one pop; the row is returned so that the caller does not need to
-clone it to keep it.
+Pops the row that [`ExecContext::push_outer`] or [`ExecContext::push_query_row`]
+pushed. The caller must match each push with one pop; the row is returned so that
+the caller does not need to clone it to keep it.
 
 ```rust
 fn pop_outer(self: & mut Self) -> Option<Row>
@@ -447,11 +447,13 @@ fn pop_outer(self: & mut Self) -> Option<Row>
 
 *Function*
 
-Pushes a row onto the outer-row stack for correlated joins: the row is visible
-through [`eval_expr`](crate::expr::eval_expr) for any `ColumnRef` whose
-[`ColumnId`](vauban_catalog::ColumnId) appears in `bindings`.
+Pushes a row onto the outer-row stack for a correlated join or a
+[`SubqueryEval`](vauban_planner::PhysicalPlan::SubqueryEval): the row is what
+[`eval_expr`](crate::expr::eval_expr) reads when it is given no row. Position `i`
+of `row` holds the value of `bindings[i]`.
 
-Popped by [`ExecContext::pop_outer`].
+The row is not one of an enclosing query: a [`ColumnBinding::depth`] does not
+count it. Popped by [`ExecContext::pop_outer`].
 
 ```rust
 fn push_outer(self: & mut Self, row: Row, bindings: Vec<ColumnBinding>)
@@ -741,6 +743,16 @@ When the inner sub-tree is an [`IndexSeek`](crate::ops::seek::IndexSeek) whose b
 reference the outer row, the join pushes the outer row into the context before opening
 the inner, so that `eval_expr` resolves the column references against it.
 
+## Inner scan bindings
+
+A cross or semi join without `on` drives its inner input with scan-local bindings
+pushed on the context (`SubqueryLocalsSource::JoinInnerScan`), so that an expression
+inside the inner tree reads the inner row by scan-local position. Those bindings are
+pushed around each `open` and `next` of the inner operator and popped before the join
+hands a row upward: the `on`, and the operators above the join, read the concatenated
+row by index, which is what tells two aliases of one table apart
+(`tests/nl_join.rs`, `self_cross_join_projects_both_aliases`).
+
 
 ## Module `ops::limit`
 
@@ -817,7 +829,7 @@ Where the join stands between two `next()` calls.
 **Variants:**
 - `Done` - Not opened, or exhausted: `next` answers `None`.
 - `NeedOuter` - Waiting for the next outer row.
-- `Scanning{ inner: Box<dyn Operator>, outer_row: crate::row::Row, had_match: bool, inner_correlation: bool }` - Walking the inner rows of the current outer row (`INNER`, `CROSS`, `LEFT`).
+- `Scanning{ inner: Box<dyn Operator>, outer_row: crate::row::Row, had_match: bool }` - Walking the inner rows of the current outer row (`INNER`, `CROSS`, `LEFT`).
 - `ScanningMaterialised{ outer_row: crate::row::Row, pos: usize, had_match: bool }` - Walking the materialised inner rows for the current outer row (`RIGHT`, `FULL`).
 - `EmitUnmatchedOuter{ pos: usize }` - Emitting unmatched outer rows (used in FULL JOIN).
 - `EmitUnmatchedInner{ pos: usize }` - Emitting unmatched inner rows (RIGHT, FULL).
@@ -869,7 +881,7 @@ error that ends the batch, not the statement alone.
 - `Continue` - `CONTINUE`, to the next iteration of the enclosing `WHILE`.
 - `Cancelled` - The caller raised the cancellation token and the statement stopped.
 - `BatchAbort(vauban_errors::SqlError)` - An error whose scope is the whole batch.
-- `CallProcedure{ name: String, args: Vec<EvaluatedExecArg>, return_into: Option<String>, line: u32 }` - A stored procedure call, with its arguments evaluated. The session resolves the
+- `CallProcedure{ name: String, database: Option<String>, args: Vec<EvaluatedExecArg>, return_into: Option<String>, line: u32 }` - A stored procedure call, with its arguments evaluated. The session resolves the
 - `RunDynamic{ text: String, line: u32 }` - T-SQL text to run dynamically. The session parses and executes it.
 
 **Trait Implementations:**
