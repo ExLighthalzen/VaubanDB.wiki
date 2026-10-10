@@ -61,6 +61,7 @@ the AST, which the parser made iterative. What is bounded here is the descent of
 - [`bound`](#module-bound)
 - [`bound::BoundExpr`](#methods-of-boundboundexpr)
 - [`bound::LogicalPlan`](#methods-of-boundlogicalplan)
+- [`bound::SubqueryId`](#methods-of-boundsubqueryid)
 - [`context`](#module-context)
 - [`context::BindContext`](#methods-of-contextbindcontext)
 - [`context::SessionOptions`](#methods-of-contextsessionoptions)
@@ -103,10 +104,10 @@ One `WHEN … THEN …` arm of a bound `CASE`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundCaseArm`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundCaseArm`
 
 
 
@@ -183,16 +184,16 @@ conversion is materialised as a [`BoundExprKind::Convert`] node.
 - `Convert{ expr: Box<BoundExpr>, style: Option<i32>, try_: bool }` - A conversion, written by the user (`CAST`, `CONVERT`, `TRY_*`) or **inserted by the
 - `Function{ def: &'static vauban_sysfn::FunctionDef, args: Vec<BoundExpr> }` - A call of a built-in function.
 - `Collate{ expr: Box<BoundExpr> }` - `e COLLATE Latin1_General_CI_AS`: the collation is in the `ty` of the node, so the
-- `Exists(Box<LogicalPlan>)` - `[NOT] EXISTS (SELECT …)`. Predicate..
-- `ScalarSubquery(Box<LogicalPlan>)` - A scalar subquery, `(SELECT …)` in the place of a value..
-- `InSubquery{ expr: Box<BoundExpr>, plan: Box<LogicalPlan>, negated: bool }` - `e [NOT] IN (SELECT …)`. Predicate..
+- `Exists(BoundSubquery)` - `[NOT] EXISTS (SELECT …)`. Predicate..
+- `ScalarSubquery(BoundSubquery)` - A scalar subquery, `(SELECT …)` in the place of a value..
+- `InSubquery{ expr: Box<BoundExpr>, plan: BoundSubquery, negated: bool }` - `e [NOT] IN (SELECT …)`. Predicate..
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExprKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExprKind`
 
 
 
@@ -257,6 +258,29 @@ compilation of the consumers of the workspace.
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundStatement`
+
+
+
+### `bound::BoundSubquery`
+
+*Struct*
+
+The plan of a subquery, with the identity the planner and the executor find it by.
+
+**Fields:**
+- `id: SubqueryId` - The identity of this subquery; a clone of the node keeps it.
+- `plan: Box<LogicalPlan>` - The bound plan of the inner query.
+
+**Methods:**
+
+- `fn new(plan: LogicalPlan) -> Self` - Wraps `plan` under a [`SubqueryId::fresh`] identity.
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundSubquery`
 
 
 
@@ -330,14 +354,14 @@ The AST keeps the form the user wrote, the bound plan keeps the meaning: `!<` be
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &CompareOp) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> CompareOp`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &CompareOp) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> CompareOp`
 
 
 
@@ -534,14 +558,14 @@ A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LogicalOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LogicalOp`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -670,7 +694,7 @@ Which set operator a [`LogicalPlan::SetOp`] applies..
 One key of a [`LogicalPlan::Sort`]..
 
 **Fields:**
-- `expr: BoundExpr` - The expression to order by, already resolved: an `ORDER BY` written as an alias or
+- `expr: BoundExpr` - The expression to order by, already resolved. Over a `Project` or a `Distinct`, the
 - `desc: bool` - True for `DESC`. `ASC` is the default and is not kept.
 - `collation: Option<vauban_types::Collation>` - The collation of a `ORDER BY c COLLATE …`, `None` when the clause was not written,
 
@@ -680,6 +704,39 @@ One key of a [`LogicalPlan::Sort`]..
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> SortKey`
+
+
+
+### `bound::SubqueryId`
+
+*Struct*
+
+The identity of one subquery: told apart from the other subqueries the process binds,
+and kept by a clone of the expression that holds it.
+
+The planner keys the plan it builds for a subquery by this identity, and the executor
+finds that plan by the identity the evaluated node carries. A subquery left unevaluated
+by a short-circuit (a `CASE` branch not taken, the second argument of an `ISNULL` whose
+first is not `NULL`) therefore shifts nothing for the subqueries evaluated after it.
+
+**Tuple Struct**: `()`
+
+**Methods:**
+
+- `fn fresh() -> Self` - A fresh identity, distinct from the ones handed out before it in this process.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SubqueryId) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SubqueryId`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -767,6 +824,19 @@ fn schema(self: &Self) -> &OutputSchema
 ```
 
 
+## Methods of `bound::SubqueryId`
+
+### `bound::SubqueryId::fresh`
+
+*Function*
+
+A fresh identity, distinct from the ones handed out before it in this process.
+
+```rust
+fn fresh() -> Self
+```
+
+
 ## Module `context`
 
 ### `context::BindContext`
@@ -840,10 +910,6 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> NoVariables`
 - **PartialEq**
   - `fn eq(self: &Self, other: &NoVariables) -> bool`
 - **Clone**
@@ -852,6 +918,10 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **VariableScope**
   - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> NoVariables`
 
 
 
@@ -869,10 +939,10 @@ What [`CatalogView::resolve_table`] found behind a written name.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTable`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -890,14 +960,14 @@ What a resolved name turned out to be.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTableKind`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -928,16 +998,16 @@ value.
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> Self`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SessionOptions`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> Self`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
 
 
 
@@ -956,12 +1026,12 @@ The classification needed before interpreting arguments attached to a table name
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableReferenceKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableReferenceKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1028,10 +1098,10 @@ One argument of an `EXECUTE`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecArg`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecArg`
 
 
 
@@ -1048,10 +1118,10 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecTarget`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecTarget`
 
 
 
@@ -1069,10 +1139,10 @@ An `EXECUTE`, bound.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecute`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecute`
 
 
 ## Module `statement`
@@ -1116,9 +1186,13 @@ The variables a batch has declared so far, with their declared types.
 
 The scope the session builds for a batch: empty at the start, one entry per
 [`BoundDeclaration`] the session enters with [`BatchVariables::declare`] after the
-binder answered a [`BoundStatement::Declare`]. Names are looked up without regard to
-case, ASCII-wise: `@x` and `@X` are one variable (`tests/bind_variables.rs`,
-`the_scope_is_case_insensitive`).
+binder answered a [`BoundStatement::Declare`]. Names are found by their
+[`BatchVariables::name_key`]: `@x` and `@X` are one variable, and so are `@É` and `@é`
+(`tests/bind_variables.rs`, `the_scope_is_case_insensitive`,
+`the_scope_folds_names_as_the_instance_collation_does`).
+
+Each name takes the next position when it is declared, and a lookup hashes its key to
+find that position rather than walking the names declared before it.
 
 The type is read through [`VariableScope`], the trait [`BindContext`] borrows; nothing
 here is mutable behind a shared reference, so the scope does not change while a
@@ -1128,17 +1202,18 @@ statement is being bound.
 
 - `fn new() -> Self` - A scope with no variable.
 - `fn declare(self: & mut Self, name: &str, ty: TypeInfo) -> SqlResult<()>` - Enters `name` (`@` included) with its declared type.
+- `fn name_key(name: &str) -> Cow<str>` - The key a variable name is found under, so that two names the instance collation
 
 **Trait Implementations:**
 
-- **VariableScope**
-  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
-- **Clone**
-  - `fn clone(self: &Self) -> BatchVariables`
 - **Default**
   - `fn default() -> BatchVariables`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **VariableScope**
+  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
 
 
 ## Methods of `variables::BatchVariables`
@@ -1159,4 +1234,28 @@ for a caller that skips the binder.
 
 ```rust
 fn declare(self: & mut Self, name: &str, ty: TypeInfo) -> SqlResult<()>
+```
+
+
+
+### `variables::BatchVariables::name_key`
+
+*Function*
+
+The key a variable name is found under, so that two names the instance collation
+holds equal share it.
+
+The collation ignores case, width and the difference between a letter and the
+letters it is written as, and keeps accents. On the pairs of
+`the_scope_folds_names_as_the_instance_collation_does` (`tests/bind_variables.rs`),
+and on those alone: `@X` and `@x`, `@É` and `@é`, `@ß` and `@SS`, `@σ` and `@ς`,
+`@Ａ` and `@a`, `@Æ` and `@ae` share a key, while `@e` and `@é`, `@İ` and `@i`,
+`@Ѣ` and `@ѣ`, the ohm sign and `@ω`, the kelvin sign and `@k` do not. A few
+capitals the collation does not hold equal to their lower case keep their own key
+([`KEPT_CAPITALS`]). Kana and the other ligatures are not folded here.
+
+A name written in lower-case ASCII is its own key, borrowed as it is.
+
+```rust
+fn name_key(name: &str) -> Cow<str>
 ```

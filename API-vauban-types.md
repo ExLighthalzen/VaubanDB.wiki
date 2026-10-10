@@ -382,8 +382,9 @@ parsing is [`Collation::parse`] and comparison rules live in `compare`.
 
 - `fn like(self: &Self, s: &str, pattern: &str, escape: Option<char>) -> bool` - The `LIKE` predicate: does `pattern` match the whole of `s` under this collation?
 - `fn pattern_position(self: &Self, s: &str, pattern: &str) -> Option<usize>` - The position `PATINDEX(pattern, s)` returns, **1-based**, or `None` where `PATINDEX`
+- `fn sort_key(self: &Self, s: &str, out: & mut Vec<u8>)` - Appends to `out` the sort key of `s` under this collation: a byte string whose order
 - `fn parse(name: &str) -> SqlResult<Self>` - Parses a collation name into its five wire bytes, or fails with error 448
-- `fn compare(self: &Self, a: &str, b: &str) -> Ordering` - Orders two strings the way `SQL_Latin1_General_CP1_CI_AS` does.
+- `fn compare(self: &Self, a: &str, b: &str) -> Ordering` - Orders two strings under this collation.
 - `fn compare_char(self: &Self, a: char, b: char) -> Ordering` - Compares two characters under the same rules as [`Collation::compare`], without
 - `fn find(self: &Self, haystack: &str, needle: &str, start: usize) -> Option<usize>` - Position of the first occurrence of `needle` in `haystack` under this collation,
 
@@ -407,33 +408,68 @@ parsing is [`Collation::parse`] and comparison rules live in `compare`.
 
 *Function*
 
-Orders two strings the way `SQL_Latin1_General_CP1_CI_AS` does.
+Orders two strings under this collation.
 
-1. Trailing spaces (U+0020) of both operands are ignored: SQL Server blank-pads the
-   shorter one, which amounts to the same. Leading and inner spaces are significant.
-2. The **primary** weights of [`WEIGHTS`] are compared character by character; a
-   string that is a prefix of the other one is the smaller one.
-3. On a tie, the **secondary** weights are compared the same way and in the same
-   order: that is what makes the collation accent-sensitive (`_AS`).
-4. Case never takes part (`_CI`): `'a'` and `'A'` share both weights, at every
-   level.
+The collation picks one of four families of rules from its five bytes:
 
-A character with no code page 1252 byte sorts after every character of the table,
-ordered by code point.
+- **`_BIN2`**: UTF-16 code units, in numeric order. The shorter operand is padded
+  with spaces, so `'abc'` sorts after `'abc' + CHAR(9)`.
+- **`_BIN`**: the first character as a UTF-16 code unit, then the rest of the string
+  as little-endian UTF-16 bytes; trailing spaces are dropped and a string that is a
+  prefix of the other one is the smaller one.
+- **`SQL_Latin1_General_CP1_*`**: the sort table of code page 1252 (the order of
+  `varchar` data under these collations).
+- **`Latin1_General_*`** and **`Latin1_General_100_*`**: the Windows rules, one table
+  per version.
 
-## What this really implements
+The two table families compare level by level over the whole string: first the
+**primary** weights (the letter), then, when the collation is accent-sensitive
+(`_AS`), the **accent** weights, then, when it is case-, kana- or width-sensitive
+(`_CS`, `_KS`, `_WS`), a **tertiary** weight that orders the case first, the width
+second and the kana last. An insensitive axis drops out of the comparison:
+`'a' = 'A'` under `_CI_AS` and not under `_CS_AS`, `'e' = 'é'` under `_CI_AI` and not
+under `_CI_AS` (`tests/collation.rs`, `case_sensitivity_follows_the_flag` and
+`accent_sensitivity_follows_the_flag`).
 
-Only the default collation, and `self` is deliberately not consulted: the `_CS_AS`,
-`_BIN2` and `Latin1_General_100_*` names [`Collation::parse`] accepts are compared
-with the rules above, which is wrong for them. That is an assumed gap, not an
-oversight; the whole engine assumes the instance collation for now.
+The shorter operand is padded with spaces at each of these levels, which is what
+makes trailing spaces insignificant: `'abc' = 'abc   '`. The padding is not a
+trimming: a character that sorts below the space, such as a tab under the code page
+1252 table, makes `'abc' + CHAR(9)` sort before `'abc'`.
 
-A second, subtler limit: a `SQL_*` collation sorts non-Unicode data (`char`,
-`varchar`) with the sort table of its code page, and Unicode data (`nchar`,
-`nvarchar`) with the Windows rules of `Latin1_General`. The two orders differ, and
-[`SqlString`](crate::SqlString) does not say which side a value is on. This is the
-**`varchar`** order: `'a-b' < 'ab'` and `'à' < 'á'` are true for `varchar` and
-false for `nvarchar`.
+What sets the two table families apart:
+
+- the code page 1252 table sorts upper case before lower case, the Windows tables
+  lower case first (`'A' < 'a'` against `'a' < 'A'` under `_CS_AS`);
+- a few letters expand to two: `Æ` to `AE` and `ß` to `ss` in both, `Œ` to `OE` and
+  `Þ` to `TH` under the Windows rules. Under the code page 1252 table `Ç` takes the
+  primary weight of `C`, and these letters stay apart from their expansion through a
+  level of their own, compared after the accents and before the case, which an
+  accent-insensitive collation keeps: `'Ç' <> 'C'` under
+  `SQL_Latin1_General_CP1_CI_AI`;
+- the Windows rules leave the hyphen, the apostrophe, the en and em dashes and the
+  control characters out of the first three levels, and compare them last, by
+  position: `'a-b'` sorts after `'ab'` and before `'ac'`. `NUL` is ignored there
+  altogether.
+
+A character outside code page 1252 sorts after the characters of the tables, by
+code point. The full-width forms of ASCII and the katakana are the exception: they
+take the weights of the ASCII character and of the hiragana, and differ from them at
+the tertiary level (`tests/collation.rs`, `kana_and_width_sensitivity_follow_the_flags`).
+The full-width hyphen and apostrophe follow theirs to the last level, where the width
+tells them apart under `_WS` (`full_width_hyphen_and_apostrophe_are_weighed_last`).
+
+## Limits
+
+A `SQL_*` collation sorts non-Unicode data (`char`, `varchar`) with the table of its
+code page and Unicode data (`nchar`, `nvarchar`) with the Windows rules, and `_BIN`
+sorts `varchar` data by code page byte with space padding. [`SqlString`](crate::SqlString)
+does not say which side a value is on, so this function applies the `varchar` order
+under `SQL_*` and the `nvarchar` order under `_BIN`: `'à' < 'á'` holds here, which is
+the `varchar` answer.
+
+The placement of a character outside code page 1252 by code point is a
+simplification: SQL Server files `Ā` (U+0100) with the `a` and this function after
+`ÿ`.
 
 ```
 use std::cmp::Ordering;
@@ -443,6 +479,13 @@ let latin1 = Collation::DEFAULT;
 assert_eq!(latin1.compare("abc", "ABC   "), Ordering::Equal);
 assert_eq!(latin1.compare("e", "é"), Ordering::Less);
 assert_eq!(latin1.compare("é", "f"), Ordering::Less);
+
+let cs = Collation::parse("Latin1_General_CS_AS").unwrap();
+assert_eq!(cs.compare("a", "A"), Ordering::Less);
+let ai = Collation::parse("Latin1_General_CI_AI").unwrap();
+assert_eq!(ai.compare("e", "É"), Ordering::Equal);
+let bin2 = Collation::parse("Latin1_General_BIN2").unwrap();
+assert_eq!(bin2.compare("Z", "a"), Ordering::Less);
 ```
 
 ```rust
@@ -456,16 +499,18 @@ fn compare(self: &Self, a: &str, b: &str) -> Ordering
 *Function*
 
 Compares two characters under the same rules as [`Collation::compare`], without
-allocating: primary weight first, secondary weight on a tie.
+allocating.
 
 This is the primitive `LIKE` (character classes and ranges) and the string
 functions of `sysfn` build on; they do not reimplement the collation.
 
 The only difference with `compare` on two one-character strings is the space:
-`compare(" ", "\t")` trims the space away and answers `Less`, while
-`compare_char(' ', '\t')` compares the two weights and answers `Greater`, the space
-sorting after the control characters. Trailing-blank padding is a property of
-string operands, not of characters.
+`compare(" ", "\t")` pads the empty side and compares a space with a tab, while
+`compare_char(' ', '\t')` compares the two characters as they are. Under the
+default collation the space sorts after the control characters, so both answer
+`Greater` there; under the Windows rules the comparison of a space with an empty
+string differs. Trailing-blank padding is a property of string operands, not of
+characters.
 
 ```
 use std::cmp::Ordering;
@@ -474,6 +519,8 @@ use vauban_types::Collation;
 let latin1 = Collation::DEFAULT;
 assert_eq!(latin1.compare_char('a', 'A'), Ordering::Equal);
 assert_eq!(latin1.compare_char('e', 'é'), Ordering::Less);
+let cs = Collation::parse("SQL_Latin1_General_CP1_CS_AS").unwrap();
+assert_eq!(cs.compare_char('A', 'a'), Ordering::Less);
 ```
 
 ```rust
@@ -615,9 +662,7 @@ checked and then dropped: `Latin1_General_100_CI_AS_SC` and
 `Latin1_General_100_CI_AS` parse to the same five bytes. The name cannot be spelled
 back in full: a deliberate difference from SQL Server.
 
-A collation VaubanDB cannot yet *compare* is still parsed: `_CS_AS`, `_BIN2` and
-`Latin1_General_100_*` are accepted here, and `compare` treats them like the
-default collation. That gap is deliberate.
+The flags of a name decide how it compares: see [`Collation::compare`].
 
 ```
 use vauban_types::Collation;
@@ -637,6 +682,46 @@ assert!(Collation::parse("Latin1_General_100_CI_AS_SC").is_ok());
 
 ```rust
 fn parse(name: &str) -> SqlResult<Self>
+```
+
+
+
+### `collation::Collation::sort_key`
+
+*Function*
+
+Appends to `out` the sort key of `s` under this collation: a byte string whose order
+is the order of [`Collation::compare`], so that two strings are equal under it
+exactly when their keys are equal (`tests/sort_key.rs`). The key carries its own
+end, so that keys written end to end still order and group column after column
+(`string_keys_order_as_compare_under_each_collation`).
+
+Under a weight table the key holds, level after level, the weights
+[`Collation::compare`] compares at that level: a level the collation ignores (the
+case under `_CI`, the accents under `_AI`) leaves nothing, and the weights of the
+trailing spaces a level pads with are left out, so `'abc'` and `'ABC  '` share a
+key under `_CI`. Under `_BIN2` the key is the UTF-16 code units, trailing spaces
+left out; under `_BIN`, the first code unit then the bytes of the others.
+
+```
+use vauban_types::Collation;
+
+let key = |collation: &Collation, s: &str| {
+    let mut out = Vec::new();
+    collation.sort_key(s, &mut out);
+    out
+};
+let latin1 = Collation::DEFAULT;
+assert_eq!(key(&latin1, "abc"), key(&latin1, "ABC  "));
+assert!(key(&latin1, "e") < key(&latin1, "é"));
+let cs = Collation::parse("Latin1_General_CS_AS").unwrap();
+assert_ne!(key(&cs, "abc"), key(&cs, "ABC"));
+let windows = Collation::parse("Latin1_General_CI_AS").unwrap();
+assert_eq!(key(&windows, "ae"), key(&windows, "Æ"));
+```
+
+```rust
+fn sort_key(self: &Self, s: &str, out: & mut Vec<u8>)
 ```
 
 
@@ -720,6 +805,88 @@ assert!(compare(&Value::I32(1), &Value::F64(1.0), &Collation::DEFAULT).is_err())
 
 ```rust
 fn compare(a: &crate::Value, b: &crate::Value, collation: &crate::Collation) -> vauban_errors::SqlResult<Option<std::cmp::Ordering>>
+```
+
+
+
+### `compare::hash_key`
+
+*Function*
+
+Feeds the sort key of `v` under `collation` ([`sort_key`]) to `state`, in one
+[`Hasher::write`]: two values equal under [`compare`] feed the same bytes, so they hash
+alike under any [`Hasher`].
+
+```
+use std::collections::hash_map::DefaultHasher;
+use std::hash::Hasher;
+use vauban_types::{hash_key, Collation, SqlString, Value};
+
+let hash = |t: &str| {
+    let mut state = DefaultHasher::new();
+    let v = Value::String(SqlString { text: t.to_owned() });
+    hash_key(&v, &Collation::parse("Latin1_General_CI_AS").unwrap(), &mut state).unwrap();
+    state.finish()
+};
+assert_eq!(hash("Straße "), hash("STRASSE"));
+assert_ne!(hash("Straße"), hash("Strasse-"));
+```
+
+```rust
+fn hash_key<H>(v: &crate::Value, collation: &crate::Collation, state: & mut H) -> vauban_errors::SqlResult<()>
+```
+
+
+
+### `compare::sort_key`
+
+*Function*
+
+Appends to `out` the sort key of `v` under `collation`: a byte string whose order is
+the order of [`compare`], so that two values of the same family are equal under
+[`compare`] exactly when their keys are equal (`tests/sort_key.rs`).
+
+The key starts with a byte that names the family of the value, so `NULL` (which has
+the smallest key) and values of different families have distinct keys; within a
+family, the key follows the rule of the table of [`compare`]:
+
+- `I8`, `I16`, `I32` and `I64` holding one number share its key (`I8(5)` and `I64(5)`,
+  `value_keys_fold_the_differences_compare_ignores`);
+- a decimal is keyed on its numeric value, its precision and scale left out (`1.5`
+  and `1.500` share a key);
+- `F32` is widened to `f64`, and `-0.0` has the key of `0.0`;
+- a string is keyed by [`Collation::sort_key`], trailing spaces and the differences
+  the collation ignores included;
+- bytes are keyed without their trailing `0x00`, as the padding of [`compare`] has it;
+- a `datetimeoffset` is keyed on its UTC instant.
+
+Each key carries its own end, so the concatenation of the keys of the columns of two
+rows orders and groups the rows column after column.
+
+The collation is read for strings and ignored otherwise. A decimal whose scale is
+beyond 38 has no key: the error is the one [`compare`] reports for it
+(`a_decimal_scale_beyond_38_has_no_key`).
+
+```
+use vauban_types::{sort_key, Collation, Decimal, SqlString, Value};
+
+let key = |v: &Value| {
+    let mut out = Vec::new();
+    sort_key(v, &Collation::DEFAULT, &mut out).unwrap();
+    out
+};
+let text = |t: &str| Value::String(SqlString { text: t.to_owned() });
+let decimal = |mantissa, scale| Value::Decimal(Decimal { mantissa, precision: 10, scale });
+
+assert_eq!(key(&text("abc  ")), key(&text("ABC")));
+assert!(key(&text("abc")) < key(&text("abd")));
+assert_eq!(key(&decimal(15, 1)), key(&decimal(1500, 3)));
+assert_eq!(key(&Value::F64(-0.0)), key(&Value::F64(0.0)));
+assert_eq!(key(&Value::Bytes(vec![1])), key(&Value::Bytes(vec![1, 0, 0])));
+```
+
+```rust
+fn sort_key(v: &crate::Value, collation: &crate::Collation, out: & mut Vec<u8>) -> vauban_errors::SqlResult<()>
 ```
 
 
@@ -820,14 +987,14 @@ characters can belong to two kinds (`15` is an `Integer`, `1.5` a `Decimal`, `$1
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LiteralKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LiteralKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &LiteralKind) -> bool`
 
 
 
@@ -976,14 +1143,14 @@ Declared length of a character or binary type.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Len) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Len`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1034,14 +1201,14 @@ A SQL Server scalar data type, with its declared parameters.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SqlType) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SqlType`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1068,7 +1235,7 @@ single `DateTime` family (they convert to one another under the same rules).
 - `DateTime` - `date`, `time`, `datetime`, `smalldatetime`, `datetime2`, `datetimeoffset`.
 - `Guid` - `uniqueidentifier`.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -1103,14 +1270,14 @@ types, its collation.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TypeInfo) -> bool`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Clone**
   - `fn clone(self: &Self) -> TypeInfo`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TypeInfo) -> bool`
 
 
 ## Methods of `sql_type::SqlType`
@@ -1195,14 +1362,14 @@ SQL Server `date`: days since 0001-01-01 in the proleptic Gregorian calendar
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Date) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Date`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1221,14 +1388,14 @@ SQL Server `datetime` (and `smalldatetime`, with whole minutes): days since
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &DateTime) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateTime`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DateTime) -> bool`
 
 
 
@@ -1246,14 +1413,14 @@ SQL Server `datetime2(s)`: a [`Date`] and a [`Time`].
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DateTime2) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateTime2`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &DateTime2) -> bool`
 
 
 
@@ -1272,14 +1439,14 @@ time zone.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DateTimeOffset) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateTimeOffset`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1300,14 +1467,14 @@ No range validation happens here (`precision` up to 38 digits fits in an `i128`)
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Decimal) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Decimal`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1327,14 +1494,14 @@ according to the type of the column.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SqlString) -> bool`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Clone**
   - `fn clone(self: &Self) -> SqlString`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SqlString) -> bool`
 
 
 
@@ -1352,14 +1519,14 @@ precision of `time(7)`. The declared scale lives in [`SqlType::Time`](crate::Sql
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Time) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Time`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 

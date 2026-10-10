@@ -17,6 +17,8 @@ final message, through the crate-private substitution of `format`.
 ## Contents
 
 - [`catalog`](#module-catalog)
+- [`catalog::ErrorBehavior`](#methods-of-catalogerrorbehavior)
+- [`catalog::ErrorDef`](#methods-of-catalogerrordef)
 - [`info`](#module-info)
 - [`internal`](#module-internal)
 - [`sql_error`](#module-sql_error)
@@ -28,10 +30,11 @@ final message, through the crate-private substitution of `format`.
 
 *Enum*
 
-What SQL Server stops after an error raised while executing a statement.
+What SQL Server stops after an error raised while executing a statement, in two
+families: the statement, or more.
 
-Compilation and binding errors never reach this decision: they stop the batch before
-its first statement runs. `SET XACT_ABORT ON` also overrides this value in `session`.
+The two-way view of [`ErrorScope`] that the interpreter of the executor reads:
+[`ErrorScope::Statement`] maps to `Statement`, the three wider scopes to `Batch`.
 
 **Variants:**
 - `Statement` - Only the failing statement stops; a following statement in the batch still runs.
@@ -50,11 +53,47 @@ its first statement runs. `SET XACT_ABORT ON` also overrides this value in `sess
 
 
 
+### `catalog::ErrorBehavior`
+
+*Struct*
+
+What an error does to the code that raised it and to the open transaction.
+
+The default comes from the severity ([`ErrorBehavior::of_severity`]); an entry of the
+catalogue that behaves otherwise carries its own value in [`ErrorDef::exception`].
+Severity and state do not separate the families: 8134 and 245 are both severity 16,
+state 1, while 8134 stops its statement and 245 stops the batch
+(`tests::run_time_errors_of_one_severity_differ_in_scope`).
+
+**Fields:**
+- `scope: ErrorScope` - What the error stops, with `SET XACT_ABORT OFF`.
+- `phase: ErrorPhase` - When the error is raised. The session does not read it yet: it describes the
+- `dooms_transaction: bool` - Whether the error, caught by `TRY…CATCH` inside a transaction, leaves that
+- `xact_abort_widens: bool` - Whether `SET XACT_ABORT ON` widens the error to the batch, the callers included,
+
+**Methods:**
+
+- `fn of_severity(severity: u8) -> Self` - The behaviour of an error of `severity` whose entry leaves `exception` to `None`.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ErrorBehavior) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ErrorBehavior`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
 ### `catalog::ErrorDef`
 
 *Struct*
 
-The definition of one error: number, default severity and message template.
+The definition of one error: number, default severity, message template and what the
+error stops.
 
 `template` keeps its specifiers unsubstituted. See the module documentation for what
 the catalogue does and does not carry.
@@ -63,10 +102,12 @@ the catalogue does and does not carry.
 - `number: u32` - Error number.
 - `severity: u8` - Default severity, `0..=25`.
 - `template: &'static str` - Message template in English, specifiers left as-is.
+- `exception: Option<ErrorBehavior>` - What the error stops, when it differs from the default of its severity
 
 **Methods:**
 
-- `fn batch_scope(self: &Self) -> BatchErrorScope` - What stops after an error VaubanDB can raise at run time.
+- `fn behavior(self: &Self) -> ErrorBehavior` - What this error stops, its phase and its effect on the transaction: the entry's
+- `fn batch_scope(self: &Self) -> BatchErrorScope` - [`ErrorDef::behavior`] read as a [`BatchErrorScope`].
 
 **Traits:** Eq, Copy
 
@@ -81,6 +122,76 @@ the catalogue does and does not carry.
 
 
 
+### `catalog::ErrorPhase`
+
+*Enum*
+
+When an error is raised.
+
+**Variants:**
+- `Compilation` - While the statement is compiled: parsed, or its names resolved, including a name
+- `Execution` - While the statement runs.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ErrorPhase) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ErrorPhase`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `catalog::ErrorScope`
+
+*Enum*
+
+How far an error stops the code that raised it.
+
+A procedure, a dynamic text (`EXEC('…')`, `sp_executesql`) and a batch run on its own
+are each a level; a call runs one level below its caller.
+
+**Variants:**
+- `Statement` - The failing statement stops; the next statement of its level runs
+- `Level` - The level of the failing statement stops; the caller of a procedure or of a dynamic
+- `Batch` - The batch stops, with the procedures and dynamic texts it called
+- `Connection` - The connection is closed.
+
+**Methods:**
+
+- `fn stops_the_caller(self: Self) -> bool` - Whether an error of this scope, raised inside a procedure or a dynamic text, stops
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ErrorScope) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ErrorScope`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `catalog::error_behavior`
+
+*Function*
+
+What an error of `number` stops, read from the catalogue without building the error.
+
+A number the catalogue does not hold, such as the internal error 50000, stops the
+batch (`tests::an_uncatalogued_number_stops_the_batch`).
+
+```rust
+fn error_behavior(number: u32) -> ErrorBehavior
+```
+
+
+
 ### `catalog::message_template`
 
 *Function*
@@ -92,6 +203,47 @@ sorted by number, which `tests::catalog_is_sorted_and_unique` enforces.
 
 ```rust
 fn message_template(number: u32) -> Option<&'static ErrorDef>
+```
+
+
+## Methods of `catalog::ErrorBehavior`
+
+### `catalog::ErrorBehavior::of_severity`
+
+*Function*
+
+The behaviour of an error of `severity` whose entry leaves `exception` to `None`.
+
+- `0..=10`: an informational message; it stops nothing.
+- `15`: a syntax error, found while the statement is compiled. It stops its level
+  and leaves the transaction committable; in the reference behaviour,
+  `SET XACT_ABORT ON` does not widen it (see [`ErrorBehavior::xact_abort_widens`]
+  for what the session does today).
+- `11..=14` and `16..=19`: a run-time error that stops the batch and dooms the
+  transaction. This default is provisional for the compilation errors of these
+  severities whose entry leaves `exception` to `None`: the binding errors characterised so far
+  stop their level instead and carry their own exception
+  (`tests::known_errors_carry_their_behaviour`).
+- `20..`: a fatal error; it closes the connection.
+
+`tests::default_behaviour_follows_the_severity` pins one severity of each band.
+
+```rust
+fn of_severity(severity: u8) -> Self
+```
+
+
+## Methods of `catalog::ErrorDef`
+
+### `catalog::ErrorDef::behavior`
+
+*Function*
+
+What this error stops, its phase and its effect on the transaction: the entry's
+[`ErrorDef::exception`], or the default of its severity.
+
+```rust
+fn behavior(self: &Self) -> ErrorBehavior
 ```
 
 
@@ -122,12 +274,12 @@ field carries [`severity`](Self::severity).
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &InfoMessage) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> InfoMessage`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &InfoMessage) -> bool`
 
 
 ## Module `internal`
@@ -150,14 +302,14 @@ Not `Clone` nor `PartialEq`: [`std::io::Error`] supports neither.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **From**
   - `fn from(source: std::io::Error) -> Self`
 - **Display**
   - `fn fmt(self: &Self, __formatter: & mut ::core::fmt::Formatter) -> ::core::fmt::Result`
 - **Error**
   - `fn source(self: &Self) -> ::core::option::Option<&dyn ::thiserror::__private20::Error>`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `sql_error`
@@ -186,6 +338,10 @@ their tests.
 
 **Methods:**
 
+- `fn new<impl Into<String>>(number: u32, severity: u8, state: u8, message: impl Trait) -> Self` - Builds an error with `line` set to `0` and no `procedure`.
+- `fn with_line(self: Self, line: u32) -> Self` - Sets the 1-based line in the batch that raised the error.
+- `fn with_procedure<impl Into<String>>(self: Self, name: impl Trait) -> Self` - Sets the name of the stored procedure or trigger that raised the error.
+- `fn batch_scope(self: &Self) -> crate::BatchErrorScope` - What this error stops when it is raised during statement execution.
 - `fn incorrect_syntax_near(token: &str, line: u32) -> Self` - Error 102, severity 15, state 1: the parser met an
 - `fn invalid_object_name(name: &str) -> Self` - Error 208, severity 16, state 1: a table, view or
 - `fn parameters_supplied_to_non_function(name: &str) -> Self` - Error 215, severity 16, state 1: arguments were supplied to an object that is not
@@ -393,25 +549,21 @@ their tests.
 - `fn cannot_open_login_database(requested: &str, default_database: &str) -> Self` - Error 4063, severity 11, state 1: the login asked for a database it cannot open and
 - `fn derived_table_more_columns_than_column_list(alias: &str) -> Self` - Error 8158, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c, 2 AS d) AS t(x);`):
 - `fn derived_table_fewer_columns_than_column_list(alias: &str) -> Self` - Error 8159, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c) AS t(x, y);`):
-- `fn new<impl Into<String>>(number: u32, severity: u8, state: u8, message: impl Trait) -> Self` - Builds an error with `line` set to `0` and no `procedure`.
-- `fn with_line(self: Self, line: u32) -> Self` - Sets the 1-based line in the batch that raised the error.
-- `fn with_procedure<impl Into<String>>(self: Self, name: impl Trait) -> Self` - Sets the name of the stored procedure or trigger that raised the error.
-- `fn batch_scope(self: &Self) -> crate::BatchErrorScope` - What this error stops when it is raised during statement execution.
 
 **Traits:** Eq, Error
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SqlError) -> bool`
-- **From**
-  - `fn from(err: InternalError) -> Self`
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> SqlError`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Display**
-  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SqlError) -> bool`
+- **From**
+  - `fn from(err: InternalError) -> Self`
 
 
 

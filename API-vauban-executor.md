@@ -6,22 +6,24 @@ Crate `vauban-executor`: runs a physical statement and hands its rows to a sink.
 
 [`execute`] takes the [`PhysicalStatement`](vauban_planner::PhysicalStatement) the
 planner built, runs it against an [`ExecContext`], and hands each row of a query to a
-[`RowSink`] as the operator tree produces it: `columns` once, `row` per row, `info`
-for the messages the statement queued. The tree is made of [`Operator`]s, one per node
+[`StatementSink`] as the operator tree produces it: `columns` once, `row` per row,
+`info` for the messages the statement queued. The tree is made of [`Operator`]s, one per node
 of the physical plan, opened once, pulled row by row and closed once
 ([`build_operator`], `operator.rs`).
 
-[`RowSink`] is defined here and implemented by `session`, because `session` depends on
-this crate and its own sink speaks of `tds::ColumnMeta`, which the synchronous engine
-must not depend on. For the same reason the state of the session the executor writes,
+[`StatementSink`] is defined here (`sink.rs`) and speaks the engine's own types: a
+column is a [`ResultColumn`] (name, `TypeInfo`, nullability), a change of the session
+is an [`EnvironmentChange`]. `session` adapts it to the tokens of its client
+connection; this crate does not depend on the protocol crate. For the same reason the state of the session the executor writes,
 variables, `@@ROWCOUNT`, `@@TRANCOUNT`, the open transaction, is an [`ExecSession`]
 defined here and lent through the context, and [`ExecContext`] holds neither an
 `Engine` nor a `SessionState`: it carries the engine parts side by side, storage,
 transaction manager, catalogue and statement snapshot.
 
 [`execute_collect`] runs a statement with a [`CollectSink`] and answers the rows as a
-materialised [`RowSet`]: what the tests read, and what `session` streams from until
-its own sink implements [`RowSink`].
+materialised [`RowSet`]: what the tests read. [`CollectSink`] keeps the calls it
+receives in order, so a sequence of statements can run into it without a session
+(`sink::tests::a_batch_runs_into_the_collect_sink_without_a_session`).
 
 # Cancellation
 
@@ -53,7 +55,8 @@ The two index statements are routed from the same `Ddl` match to `ddl_index.rs`:
 
 | File(s) | Holds |
 |---|---|
-| `context.rs`, `row.rs`, this file | the context, the token, the session state, the sinks, the result types |
+| `context.rs`, `row.rs`, this file | the context, the token, the session state, the result types |
+| `sink.rs` | the results sink, its neutral types, the in-memory sink |
 | `operator.rs` | the `Operator` trait, `build_operator`, the hashing helpers |
 | `ops/` | one file per operator (`ops/mod.rs`) |
 | `expr.rs` | the evaluation of a bound expression |
@@ -67,7 +70,8 @@ The two index statements are routed from the same `Ddl` match to `ddl_index.rs`:
 | `ddl_index.rs` | `CREATE INDEX` and `DROP INDEX` |
 | `ddl_options.rs`, `ddl_alter.rs` | `ALTER DATABASE ... SET`, `ALTER TABLE` |
 | `dml/` | `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE TABLE` (`dml/mod.rs`) |
-| `control.rs` | variables and the control of flow |
+| `control.rs` | variables, and the control of flow of a statement run on its own |
+| `interp/` | a body compiled into a linear program and run with a program counter |
 | `execute.rs` | `EXECUTE`: arguments evaluated, hand-off to the session |
 | `txn_exec.rs` | the transaction statements and the frame around each statement |
 | `locking.rs` | reading and writing under locks |
@@ -81,11 +85,17 @@ The two index statements are routed from the same `Ddl` match to `ddl_index.rs`:
 - [`context::CancelToken`](#methods-of-contextcanceltoken)
 - [`context::ExecContext`](#methods-of-contextexeccontext)
 - [`expr`](#module-expr)
+- [`interp`](#module-interp)
+- [`interp::Program`](#methods-of-interpprogram)
+- [`interp::ProgramEnd`](#methods-of-interpprogramend)
+- [`interp::frame`](#module-interpframe)
 - [`operator`](#module-operator)
 - [`ops`](#module-ops)
 - [`ops::limit`](#module-opslimit)
 - [`ops::nl_join`](#module-opsnl_join)
+- [`ops::spool`](#module-opsspool)
 - [`row`](#module-row)
+- [`sink`](#module-sink)
 - [`statement`](#module-statement)
 - [`txn_exec`](#module-txn_exec)
 
@@ -109,7 +119,7 @@ is handed to `sink`.
 As [`execute`].
 
 ```rust
-fn execute_bound(stmt: &vauban_binder::BoundExecute, ctx: & mut ExecContext, _sink: & mut dyn RowSink) -> vauban_errors::SqlResult<ExecOutcome>
+fn execute_bound(stmt: &vauban_binder::BoundExecute, ctx: & mut ExecContext, _sink: & mut dyn StatementSink) -> vauban_errors::SqlResult<ExecOutcome>
 ```
 
 
@@ -133,6 +143,7 @@ The operators, one file each: the [`Operator`](crate::Operator) implementations 
 | `sort.rs` | `Sort`, `TopN`, `Distinct` |
 | `subquery.rs` | `SubqueryEval` |
 | `setop.rs` | `Union`, `Except`, `Intersect` |
+| `spool.rs` | none: put over the input of an `UPDATE` or a `DELETE` by its `spool` flag |
 
 The `build` function of a file whose operator is not written yet answers the internal
 error 50000 ([`not_implemented`]).
@@ -214,41 +225,6 @@ and a context built without a token carries it.
 
 
 
-### `context::CollectSink`
-
-*Struct*
-
-A [`RowSink`] that keeps what it is given, for the tests and for
-[`execute_collect`](crate::execute_collect).
-
-A row handed over before the columns is refused with the internal error 50000: the
-order of the calls is part of what a test reads on this sink
-(`context::tests::a_row_before_the_columns_is_refused`).
-
-**Fields:**
-- `schema: Option<vauban_binder::OutputSchema>` - The schema announced by [`RowSink::columns`], `None` until then.
-- `rows: Vec<crate::row::Row>` - The rows, in the order they were handed over.
-- `infos: Vec<vauban_errors::InfoMessage>` - The messages, in the order they were handed over.
-
-**Methods:**
-
-- `fn new() -> Self` - An empty sink.
-
-**Trait Implementations:**
-
-- **Default**
-  - `fn default() -> CollectSink`
-- **Clone**
-  - `fn clone(self: &Self) -> CollectSink`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **RowSink**
-  - `fn columns(self: & mut Self, schema: &OutputSchema) -> SqlResult<()>`
-  - `fn row(self: & mut Self, row: &[Value]) -> SqlResult<()>`
-  - `fn info(self: & mut Self, message: &InfoMessage) -> SqlResult<()>`
-
-
-
 ### `context::ExecContext`
 
 *Struct*
@@ -309,7 +285,7 @@ cannot be raised. It is what a `SELECT` without `FROM` needs.
 - `fn with_cancel(self: Self, cancel: &'a CancelToken) -> Self` - The same context, plus the token the caller raises to stop the statement.
 - `fn with_session(self: Self, session: &'a  mut ExecSession) -> Self` - The same context, plus the session state the statement writes.
 - `fn cancelled(self: &Self) -> bool` - Whether the caller raised the token: the driving loop and the operators that
-- `fn push_outer(self: & mut Self, row: Row, bindings: Vec<ColumnBinding>)` - Pushes a row onto the outer-row stack for a correlated join or a
+- `fn push_outer(self: & mut Self, row: Row)` - Pushes the outer row of a nested-loop join onto the outer-row stack, before the
 - `fn pop_outer(self: & mut Self) -> Option<Row>` - Pops the row that [`ExecContext::push_outer`] or [`ExecContext::push_query_row`]
 - `fn emit_info(self: & mut Self, message: InfoMessage)` - Queues an informational message for the sink. An operator has no sink of its own;
 - `fn session(self: & mut Self) -> SqlResult<& mut ExecSession>` - The session state, or the internal error 50000 when the caller built a context
@@ -332,7 +308,7 @@ Isolation level and lock timeout are the session-wide defaults set by
 `BEGIN TRANSACTION` opens a new transaction, the timeout when a lock is taken.
 
 **Fields:**
-- `variables: std::collections::HashMap<String, vauban_types::Value>` - The declared variables, keyed by name with the `@`.
+- `variables: frame::NameMap<vauban_types::Value>` - The variables of the running level, keyed by name with the `@`; a read hashes the
 - `variable_types: std::collections::HashMap<String, vauban_types::TypeInfo>` - The declared type of each variable, keyed by name with the `@`. `DECLARE` writes
 - `rowcount: i64` - `@@ROWCOUNT`: what the previous statement produced or changed.
 - `trancount: i32` - `@@TRANCOUNT`: how many `BEGIN TRANSACTION` are open.
@@ -345,6 +321,9 @@ Isolation level and lock timeout are the session-wide defaults set by
 - `stmt_savepoint: Option<vauban_storage::SavepointId>` - The savepoint of the currently running statement, taken by [`begin_statement`] and
 - `isolation: vauban_txn::IsolationLevel` - The isolation level of the session, applied when `BEGIN TRANSACTION` opens a new
 - `lock_timeout: vauban_txn::LockTimeout` - The lock timeout of the session, applied when a lock is taken.
+- `nocount: bool` - `SET NOCOUNT` of the running level: when set, a program hands the end of a
+- `nest_level: u32` - How many calls deep the running level is: 0 for the batch, one more for each
+- `max_nest_level: Option<u32>` - The deepest level a call may open, unbounded when `None`.
 
 **Trait Implementations:**
 
@@ -354,25 +333,6 @@ Isolation level and lock timeout are the session-wide defaults set by
   - `fn clone(self: &Self) -> ExecSession`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-
-
-
-### `context::RowSink`
-
-*Trait*
-
-Where the rows of a statement go, one call per row.
-
-Defined here and implemented by `session`, which turns each call into the matching
-token of the wire. The executor calls [`RowSink::columns`] once before the first row of
-a result set, then [`RowSink::row`] per row, then [`RowSink::info`] for each message
-the statement queued through [`ExecContext::emit_info`] (`statement.rs`).
-
-**Methods:**
-
-- `columns`: The columns of the result set that follows, sent once before its first row.
-- `row`: One row, of the width of the schema announced by [`RowSink::columns`].
-- `info`: An informational message the statement produced.
 
 
 ## Methods of `context::CancelToken`
@@ -415,20 +375,6 @@ fn never() -> Self
 
 ## Methods of `context::ExecContext`
 
-### `context::ExecContext::emit_info`
-
-*Function*
-
-Queues an informational message for the sink. An operator has no sink of its own;
-the driving loop hands the queue over after the last row, in the order the
-messages were queued (`context::tests::infos_are_queued_in_order`).
-
-```rust
-fn emit_info(self: & mut Self, message: InfoMessage)
-```
-
-
-
 ### `context::ExecContext::pop_outer`
 
 *Function*
@@ -447,16 +393,15 @@ fn pop_outer(self: & mut Self) -> Option<Row>
 
 *Function*
 
-Pushes a row onto the outer-row stack for a correlated join or a
-[`SubqueryEval`](vauban_planner::PhysicalPlan::SubqueryEval): the row is what
-[`eval_expr`](crate::expr::eval_expr) reads when it is given no row. Position `i`
-of `row` holds the value of `bindings[i]`.
+Pushes the outer row of a nested-loop join onto the outer-row stack, before the
+join opens its inner input: the row is what [`eval_expr`](crate::expr::eval_expr)
+reads a column from when it is given no row, at the index of the reference.
 
 The row is not one of an enclosing query: a [`ColumnBinding::depth`] does not
 count it. Popped by [`ExecContext::pop_outer`].
 
 ```rust
-fn push_outer(self: & mut Self, row: Row, bindings: Vec<ColumnBinding>)
+fn push_outer(self: & mut Self, row: Row)
 ```
 
 
@@ -602,6 +547,261 @@ fn eval_expr(expr: &vauban_binder::BoundExpr, row: Option<&crate::row::Row>, ctx
 ```
 
 
+## Module `interp`
+
+### `interp::Call`
+
+*Enum*
+
+A call an `EXECUTE` of the program asks for, its arguments evaluated.
+
+**Variants:**
+- `Procedure{ name: String, database: Option<String>, args: Vec<crate::row::EvaluatedExecArg>, return_into: Option<String>, line: u32 }` - `EXEC proc …`.
+- `Dynamic{ text: String, line: u32 }` - `EXEC ('text')`.
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Call) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> Call`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `interp::CallHandler`
+
+*Trait*
+
+What runs the calls of a program, supplied by the caller of [`Program::run`].
+
+**Methods:**
+
+- `call`: Runs `call` in place and answers how it ended.
+- `restore_database`: Makes `database` the current database again once a call returned: the one the
+
+
+
+### `interp::Host`
+
+*Trait*
+
+What runs the steps of a program for [`Program::run_hosted`] (module documentation, "A
+host that opens a context per statement").
+
+**Methods:**
+
+- `statement`: Runs one statement that holds no other one: `stmt`, or the root at `site` when
+- `condition`: Evaluates the condition of an `IF` or of a `WHILE` written at `site`: `Ok(true)`
+- `within`: Runs `step` in a context opened for it, then closes that context: the value of a
+- `locate`: Puts on `err`, an error the interpreter raised itself at `site` (a jump that leaves
+- `raise`: Hands `err` to the sink, with the end of its statement, once the interpreter decided
+- `call`: Runs `call`, made at `site`, in the level the interpreter opened for it, as
+- `leave_call`: The level of the call is closed and the caller's state is back: makes `database`
+- `control`: A statement of the control of flow written at `site` ended: the test of an `IF` or
+- `cancelled`: Whether the caller raised the cancellation token.
+- `xact_abort`: Whether `SET XACT_ABORT ON` holds, under which an error of statement scope ends the
+
+
+
+### `interp::Program`
+
+*Struct*
+
+A body of statements compiled into instructions and jumps (module documentation).
+
+It borrows the statements it was compiled from.
+
+**Generic Parameters:**
+- 's
+
+**Methods:**
+
+- `fn compile(statements: &'s [PhysicalStatement]) -> SqlResult<Self>` - Compiles `statements`, the body of a batch, of a procedure or of a dynamic text.
+- `fn compile_roots(roots: &[Option<&'s PhysicalStatement>]) -> SqlResult<Self>` - Compiles a body whose statements the host prepared one by one: a root that is a
+- `fn run(self: &Self, ctx: & mut ExecContext, sink: & mut dyn StatementSink, calls: & mut dyn CallHandler) -> SqlResult<ProgramEnd>` - Runs the program against `ctx`, its results into `sink`, its calls through
+- `fn run_hosted(self: &Self, host: & mut dyn Host) -> SqlResult<ProgramEnd>` - Runs the program through `host`, which opens the context of each step (module
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `interp::ProgramEnd`
+
+*Enum*
+
+How a program, or a call it made, ended.
+
+**Variants:**
+- `Completed` - The program counter went past the last instruction.
+- `Returned(i32)` - A `RETURN` ran, with the status it returned (0 for a bare `RETURN`).
+- `Cancelled` - The caller raised the cancellation token.
+- `Aborted(vauban_errors::SqlError)` - An error ended the program and the batch that holds it; it was already handed to
+- `LevelAborted(vauban_errors::SqlError)` - An error ended the level of the program and that level alone; it was already handed
+- `Refused(vauban_errors::SqlError)` - The body of a call was refused before its first statement ran, by an error raised
+
+**Methods:**
+
+- `fn ended_by(err: SqlError, xact_abort: bool) -> Self` - How a program that `err` ended ends, `xact_abort` telling whether `SET XACT_ABORT ON`
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ProgramEnd) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ProgramEnd`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `interp::Ran`
+
+*Enum*
+
+What a statement a [`Host`] ran answered.
+
+**Variants:**
+- `Outcome(crate::row::ExecOutcome)` - It ended with this outcome; its results and its end are in the sink. An outcome
+- `Failed(vauban_errors::SqlError)` - It raised this error, on the line the client reads it at. Nothing of the error is in
+- `Stopped(vauban_errors::SqlError)` - It raised this error, on the line the client reads it at, and the program ends with
+- `Reported(vauban_errors::SqlError)` - It ended by this error, which the statement handed to the sink itself with its end,
+- `Holds(Box<vauban_planner::PhysicalStatement>)` - The statement at this position, bound when the program reached it, holds others:
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `interp::Site`
+
+*Struct*
+
+Where a statement of a program sits in the body a [`Host`] runs.
+
+**Fields:**
+- `root: usize` - The position, in the body, of the statement written at its top level that holds
+- `nested: bool` - The statement is held by that root (a branch, a loop body, a block, or a statement
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> Site`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Site) -> bool`
+
+
+## Methods of `interp::Program`
+
+### `interp::Program::compile`
+
+*Function*
+
+Compiles `statements`, the body of a batch, of a procedure or of a dynamic text.
+
+## Errors
+
+133 for a `GOTO` that names a label the body does not declare, 135 for a `BREAK`
+and 136 for a `CONTINUE` written outside any `WHILE`.
+
+```rust
+fn compile(statements: &'s [PhysicalStatement]) -> SqlResult<Self>
+```
+
+
+
+### `interp::Program::run`
+
+*Function*
+
+Runs the program against `ctx`, its results into `sink`, its calls through
+`calls` (module documentation).
+
+## Errors
+
+The error the sink raises when it cannot take what it is handed, and the internal
+error of a broken precondition. The errors the statements raise are not among
+them: they go to the sink.
+
+```rust
+fn run(self: &Self, ctx: & mut ExecContext, sink: & mut dyn StatementSink, calls: & mut dyn CallHandler) -> SqlResult<ProgramEnd>
+```
+
+
+
+### `interp::Program::run_hosted`
+
+*Function*
+
+Runs the program through `host`, which opens the context of each step (module
+documentation, "A host that opens a context per statement").
+
+## Errors
+
+The errors of the host that end the run at once: a sink that cannot take what it is
+handed, a cancelled request, a broken precondition. The errors the statements raise
+are not among them: the host reports them.
+
+```rust
+fn run_hosted(self: &Self, host: & mut dyn Host) -> SqlResult<ProgramEnd>
+```
+
+
+## Methods of `interp::ProgramEnd`
+
+### `interp::ProgramEnd::ended_by`
+
+*Function*
+
+How a program that `err` ended ends, `xact_abort` telling whether `SET XACT_ABORT ON`
+held in it: [`ProgramEnd::LevelAborted`] when the scope of the error does not stop a
+caller ([`vauban_errors::ErrorScope::stops_the_caller`]) and `XACT_ABORT` is off,
+[`ProgramEnd::Aborted`] otherwise.
+
+```rust
+fn ended_by(err: SqlError, xact_abort: bool) -> Self
+```
+
+
+## Module `interp::frame`
+
+### `interp::frame::NameEntry`
+
+*Struct*
+
+The entry of a name in a [`NameMap`], from [`NameMap::entry`].
+
+**Generic Parameters:**
+- 'm
+- V
+
+
+
+### `interp::frame::NameMap`
+
+*Struct*
+
+Values keyed by variable name, each at the position its name took when it was entered.
+
+A name is found through its [`BatchVariables::name_key`], hashed to its position, so a
+read does not walk the names entered before it, and `@x` and `@X` are one entry
+(`interp::frame::tests::names_fold_as_the_binder_folds_them`). The spelling kept is
+the one the name was first entered with.
+
+**Generic Parameters:**
+- V
+
+
 ## Module `operator`
 
 ### `operator::Operator`
@@ -626,7 +826,8 @@ One node of a running plan: opened once, pulled row by row, closed once.
 *Function*
 
 A coarse hash of a value, invariant under the collation: two values that
-[`keys_equal`] finds equal hash the same, and the hash decides the bucket alone.
+[`keys_equal`] finds equal hash the same. The operators of this crate key their rows
+with `hash_table::KeyEncoder` instead, which reads the collation of the column.
 
 The hash reads the family of the value and, inside a family, what the comparison of
 `types::compare` reads too, coarsened where that comparison ignores something:
@@ -743,15 +944,38 @@ When the inner sub-tree is an [`IndexSeek`](crate::ops::seek::IndexSeek) whose b
 reference the outer row, the join pushes the outer row into the context before opening
 the inner, so that `eval_expr` resolves the column references against it.
 
-## Inner scan bindings
+## Positions
 
-A cross or semi join without `on` drives its inner input with scan-local bindings
-pushed on the context (`SubqueryLocalsSource::JoinInnerScan`), so that an expression
-inside the inner tree reads the inner row by scan-local position. Those bindings are
-pushed around each `open` and `next` of the inner operator and popped before the join
-hands a row upward: the `on`, and the operators above the join, read the concatenated
-row by index, which is what tells two aliases of one table apart
-(`tests/nl_join.rs`, `self_cross_join_projects_both_aliases`).
+The `on` and the operators above the join read the concatenated row by index, which
+is what tells two aliases of one table apart (`tests/nl_join.rs`,
+`self_cross_join_projects_both_aliases`). An expression of the inner tree reads the
+inner row by its own index, and an index-seek bound the outer row pushed on the
+context.
+
+## Row identifiers
+
+The row identifiers each side carries after its visible values go to the end of the
+joined row, the outer ones first, so that the `on` and the operators above read the
+visible values at the positions the plan gave them (`tests/row_id.rs`,
+`the_row_id_of_a_joined_table_crosses_the_joins_the_filter_and_the_sort`). A semi-join
+and an anti-semi-join hand over the outer row as it came, tail included.
+
+
+
+### Module: spool
+
+`Spool`: reads the whole input when it opens, then hands the rows out one at a time.
+
+An `UPDATE` or a `DELETE` whose input reads its own target table puts that input under a
+spool when the planner sets the `spool` flag of the statement (`dml/update_delete.rs`):
+every row of the input is then read before the first write, so a write cannot change
+what the input reads (the Halloween problem; `tests/dml_input.rs`,
+`an_in_over_the_target_writes_each_row_once`). An `INSERT` with the flag reads its source
+to the end itself, before its first write (`dml/insert.rs`). The input is closed as soon
+as it is drained, before the first row is handed out (`tests/spool.rs`,
+`the_input_is_drained_and_closed_when_the_spool_opens`), and each row is handed out
+whole, the row identifiers of its tail included (`tests/dml_input.rs`,
+`the_row_identifier_crosses_the_spool`).
 
 
 ## Module `ops::limit`
@@ -800,12 +1024,13 @@ Runs a nested-loop join of any supported kind.
 - `schema: vauban_binder::OutputSchema` - The schema of the output rows (outer columns then inner columns).
 - `outer_width: usize` - The number of columns of the outer side.
 - `inner_width: usize` - The number of columns of the inner side.
+- `outer_tail: usize` - How many row identifiers the outer rows carry after their visible values.
+- `inner_tail: usize` - How many row identifiers the inner rows carry after their visible values.
 - `phase: Phase<'a>` - Where the join stands between two `next()` calls.
 - `inner_rows: Vec<crate::row::Row>` - Materialised inner rows for RIGHT / FULL.
 - `matched: Vec<bool>` - Whether each inner row had at least one match.
 - `unmatched_outer: Vec<crate::row::Row>` - Unmatched outer rows saved for the FULL leftover phase.
 - `rows_since_cancel: u64` - How many outer rows were pulled since the last cancellation check.
-- `outer_bindings: Vec<vauban_binder::ColumnBinding>` - Scan bindings of the outer side, passed to [`ExecContext::push_outer`].
 
 **Trait Implementations:**
 
@@ -835,6 +1060,33 @@ Where the join stands between two `next()` calls.
 - `EmitUnmatchedInner{ pos: usize }` - Emitting unmatched inner rows (RIGHT, FULL).
 
 
+## Module `ops::spool`
+
+### `ops::spool::Spool`
+
+*Struct*
+
+Materialises `input` when it opens.
+
+Public so that a test can put it over an operator of its own (`tests/spool.rs`).
+
+**Generic Parameters:**
+- 'a
+
+**Methods:**
+
+- `fn new(input: Box<dyn Operator>) -> Self` - A spool over the rows of `input`, not opened yet.
+- `fn wrap_if(spool: bool, input: Box<dyn Operator>) -> Box<dyn Operator>` - `input` under a spool when `spool` is true, `input` itself otherwise: the shape the
+
+**Trait Implementations:**
+
+- **Operator**
+  - `fn open(self: & mut Self, ctx: & mut ExecContext<'a>) -> SqlResult<()>` - Opens the input, reads it to the end and closes it.
+  - `fn next(self: & mut Self, _ctx: & mut ExecContext<'a>) -> SqlResult<Option<Row>>`
+  - `fn close(self: & mut Self)`
+  - `fn schema(self: &Self) -> &OutputSchema`
+
+
 ## Module `row`
 
 ### `row::EvaluatedExecArg`
@@ -851,12 +1103,12 @@ One argument of an `EXECUTE`, evaluated and ready for the session.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EvaluatedExecArg`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
 
 
 
@@ -903,6 +1155,11 @@ One row: one [`Value`] per column of the [`OutputSchema`] that describes it.
 An alias and not a structure: a row is passed around by slice, and
 [`crate::eval_expr`] receives one for each column reference it evaluates.
 
+A row of a plan that asked for row identifiers carries them after those values, as a
+tail no expression reads ([`vauban_planner::row_id_binding`]): the tail of a node is
+`PhysicalPlan::row_id_count` values long, and empty for a plan that did not ask for it
+(`tests/row_id.rs`, `a_scan_asked_nothing_keeps_its_width`).
+
 
 
 ### `row::RowSet`
@@ -925,6 +1182,147 @@ and the tests. Each row has `schema.columns.len()` values, in the same order.
   - `fn clone(self: &Self) -> RowSet`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Module `sink`
+
+### `sink::CollectSink`
+
+*Struct*
+
+A [`StatementSink`] that keeps what it is given in memory, for the tests, for
+[`execute_collect`](crate::execute_collect), and for a caller that runs statements
+without a client connection.
+
+A row handed over before any columns is refused with the internal error 50000: the
+order of the calls is part of what a test reads on this sink
+(`sink::tests::a_row_before_the_columns_is_refused`).
+
+**Fields:**
+- `columns: Option<Vec<ResultColumn>>` - The columns announced last by [`StatementSink::columns`], `None` until then.
+- `rows: Vec<crate::row::Row>` - The rows, in the order they were handed over, across result sets.
+- `infos: Vec<vauban_errors::InfoMessage>` - The messages, in the order they were handed over.
+- `events: Vec<SinkEvent>` - The calls received, in order.
+
+**Methods:**
+
+- `fn new() -> Self` - An empty sink.
+- `fn schema(self: &Self) -> Option<OutputSchema>` - The columns announced last, as a bound output schema; `None` until a call of
+- `fn errors(self: &Self) -> Vec<&SqlError>` - The errors received, in order.
+
+**Trait Implementations:**
+
+- **StatementSink**
+  - `fn columns(self: & mut Self, columns: &[ResultColumn]) -> SqlResult<()>`
+  - `fn row(self: & mut Self, row: &[Value]) -> SqlResult<()>`
+  - `fn done(self: & mut Self, rowcount: Option<u64>) -> SqlResult<()>`
+  - `fn info(self: & mut Self, message: &InfoMessage) -> SqlResult<()>`
+  - `fn error(self: & mut Self, error: &SqlError) -> SqlResult<()>`
+  - `fn env_change(self: & mut Self, change: &EnvironmentChange) -> SqlResult<()>`
+- **Default**
+  - `fn default() -> CollectSink`
+- **Clone**
+  - `fn clone(self: &Self) -> CollectSink`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `sink::EnvironmentChange`
+
+*Enum*
+
+A change of the session environment a statement caused.
+
+**Variants:**
+- `Database{ old: String, new: String }` - The current database changed (`USE`).
+- `Language{ old: String, new: String }` - The session language changed.
+- `TransactionBegun(u64)` - A transaction began; carries its descriptor.
+- `TransactionCommitted(u64)` - A transaction committed; carries the descriptor of the ended transaction.
+- `TransactionRolledBack(u64)` - A transaction rolled back; carries the descriptor of the ended transaction.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EnvironmentChange) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> EnvironmentChange`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `sink::ResultColumn`
+
+*Struct*
+
+One column of a result set, as the receiver of the results sees it.
+
+**Fields:**
+- `name: String` - The name of the column, empty for an expression without an alias (`SELECT 1`).
+- `ty: vauban_types::TypeInfo` - The type of the column, collation included.
+- `nullable: bool` - Whether the column may hold `NULL`.
+
+**Methods:**
+
+- `fn from_output(column: &OutputColumn) -> Self` - The column a bound output column describes: its name, its type, and the
+- `fn of_schema(schema: &OutputSchema) -> Vec<Self>` - The columns of `schema`, in order.
+- `fn to_output(self: &Self) -> OutputColumn` - The bound output column this column describes back; the nullability goes into
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ResultColumn) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ResultColumn`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `sink::SinkEvent`
+
+*Enum*
+
+One call received by a [`CollectSink`], in the order it was made.
+
+**Variants:**
+- `Columns(Vec<ResultColumn>)` - [`StatementSink::columns`].
+- `Row(crate::row::Row)` - [`StatementSink::row`].
+- `Done(Option<u64>)` - [`StatementSink::done`].
+- `Info(vauban_errors::InfoMessage)` - [`StatementSink::info`].
+- `Error(vauban_errors::SqlError)` - [`StatementSink::error`].
+- `EnvChange(EnvironmentChange)` - [`StatementSink::env_change`].
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> SinkEvent`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SinkEvent) -> bool`
+
+
+
+### `sink::StatementSink`
+
+*Trait*
+
+Where the results of execution go (module documentation).
+
+**Methods:**
+
+- `columns`: A result set starts: its columns, sent once before its first row.
+- `row`: One row of the current result set, one value per column announced by
+- `done`: A statement ends. `rowcount` is `Some` when the count of rows it affected or
+- `info`: An informational message the statement produced (`PRINT`, a warning).
+- `error`: An error the statement answered, for the receiver of the results.
+- `env_change`: A change of the session environment.
 
 
 ## Module `statement`
@@ -958,7 +1356,7 @@ The statement stops at the first error and this function returns it; whether the
 written yet answers the internal error 50000 with a message that names it.
 
 ```rust
-fn execute<'a>(stmt: &vauban_planner::PhysicalStatement, ctx: & mut crate::context::ExecContext<'a>, sink: & mut dyn RowSink) -> vauban_errors::SqlResult<crate::row::ExecOutcome>
+fn execute<'a>(stmt: &vauban_planner::PhysicalStatement, ctx: & mut crate::context::ExecContext<'a>, sink: & mut dyn StatementSink) -> vauban_errors::SqlResult<crate::row::ExecOutcome>
 ```
 
 

@@ -59,14 +59,14 @@ Whether the client asks the server to reset the connection state
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> ResetConnection`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResetConnection) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResetConnection`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> ResetConnection`
 
 
 ## Module `batch`
@@ -218,6 +218,7 @@ this enum.
 - `Attention` - Attention ([MS-TDS] 2.2.1.7), no payload.
 - `TransactionManager(crate::tm::TmRequest)` - Transaction Manager Request ([MS-TDS] 2.2.6.9).
 - `Unsupported(u8)` - Any other packet type, carried as its header byte so the session can refuse it.
+- `Refused{ packet_type: u8, reason: &'static str }` - A message read to its last packet, framed and laid out as [MS-TDS] describes, whose
 
 **Trait Implementations:**
 
@@ -252,7 +253,7 @@ Packet type, first byte of the header ([MS-TDS] 2.2.3.1.1 Type).
 - `fn from_u8(byte: u8) -> Self` - Maps the header byte to a packet type.
 - `fn to_u8(self: Self) -> u8` - Header byte of this packet type.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -309,12 +310,12 @@ Decoded RPC message ([MS-TDS] 2.2.6.6).
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Rpc) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Rpc`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Rpc) -> bool`
 
 
 
@@ -333,12 +334,12 @@ One RPC parameter ([MS-TDS] 2.2.6.6, ParameterData).
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &RpcParam) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> RpcParam`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &RpcParam) -> bool`
 
 
 
@@ -361,12 +362,12 @@ Target of an RPC: a procedure name or a well-known `ProcID`
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &RpcProc) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> RpcProc`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &RpcProc) -> bool`
 
 
 ## Module `stream`
@@ -401,7 +402,6 @@ A TDS connection after PRELOGIN: raw socket or TLS, framing, packet size, negoti
 
 **Methods:**
 
-- `fn accept(tcp: TcpStream, tls: Option<Arc<ServerConfig>>, policy: EncryptPolicy) -> Result<Self, TdsError>` - Performs the PRELOGIN exchange and, if negotiated, the TLS handshake carried in
 - `fn read_message(self: & mut Self) -> Result<ClientMessage, TdsError>` - Reads and decodes the next client message, whatever the transport.
 - `fn write_tokens(self: & mut Self, tokens: &[Token]) -> Result<(), TdsError>` - Encodes `tokens` into the response buffer; every packet that becomes full leaves
 - `fn flush(self: & mut Self) -> Result<(), TdsError>` - Ends the current response: sends the remainder with EOM. One response = one `flush`;
@@ -409,6 +409,7 @@ A TDS connection after PRELOGIN: raw socket or TLS, framing, packet size, negoti
 - `fn set_spid(self: & mut Self, spid: i16)` - SPID written in the header of every following packet ([MS-TDS] 2.2.3.1.4); 0 before.
 - `fn downgrade_encryption(self: Self) -> Self` - Goes back to clear text when the negotiated mode is `LoginOnly` (ENCRYPT_OFF): the
 - `fn split(self: Self) -> (TdsReader<S>, TdsWriter<S>)` - Splits the connection into independent halves so that an ATTENTION can be read
+- `fn accept(tcp: TcpStream, tls: Option<Arc<ServerConfig>>, policy: EncryptPolicy) -> Result<Self, TdsError>` - Performs the PRELOGIN exchange and, if negotiated, the TLS handshake carried in
 
 
 
@@ -453,12 +454,12 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TmRequest) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TmRequest`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TmRequest) -> bool`
 
 
 ## Module `tokens`
@@ -480,14 +481,14 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> ColumnFlags`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnFlags) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnFlags`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> ColumnFlags`
 
 
 
@@ -532,10 +533,6 @@ The spec names (`DONE_MORE`…) live only in the comments; combine with `|`.
 
 **Trait Implementations:**
 
-- **BitOrAssign**
-  - `fn bitor_assign(self: & mut Self, rhs: Self)`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **BitOr**
   - `fn bitor(self: Self, rhs: Self) -> Self`
 - **PartialEq**
@@ -544,6 +541,10 @@ The spec names (`DONE_MORE`…) live only in the comments; combine with `|`.
   - `fn clone(self: &Self) -> DoneStatus`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **BitOrAssign**
+  - `fn bitor_assign(self: & mut Self, rhs: Self)`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -566,12 +567,12 @@ ENVCHANGE payloads ([MS-TDS] 2.2.7, token ENVCHANGE, `Type` field).
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EnvChange) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EnvChange`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EnvChange) -> bool`
 
 
 
@@ -589,12 +590,12 @@ One acknowledged feature of a FEATUREEXTACK ([MS-TDS] 2.2.7, token FEATUREEXTACK
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &FeatureAck) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> FeatureAck`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &FeatureAck) -> bool`
 
 
 
@@ -622,9 +623,9 @@ the presence of NULLs.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Token) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Token`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Token) -> bool`

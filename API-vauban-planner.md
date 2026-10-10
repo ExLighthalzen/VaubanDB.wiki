@@ -79,6 +79,7 @@ reasons for this shape are in `context.rs`.
 - [`context`](#module-context)
 - [`explain`](#module-explain)
 - [`physical`](#module-physical)
+- [`physical::PhysicalPlan`](#methods-of-physicalphysicalplan)
 - [`plan`](#module-plan)
 - [`testing`](#module-testing)
 - [`testing::FakeCatalog`](#methods-of-testingfakecatalog)
@@ -355,6 +356,8 @@ which is why the whole list is declared here and the enum is not `#[non_exhausti
 
 **Methods:**
 
+- `fn row_id_tables(self: &Self) -> Vec<TableId>` - The table of each row identifier the rows of this node carry after their visible
+- `fn row_id_count(self: &Self) -> usize` - How many row identifiers the rows of this node carry after their visible values:
 - `fn schema(self: &Self) -> &OutputSchema` - The columns this node produces.
 
 **Trait Implementations:**
@@ -456,13 +459,24 @@ An `UPDATE`, planned. Not produced yet.
 
 
 
+### `physical::ROW_ID_NAME`
+
+*Constant*: `&str`
+
+Name of a row-identifier binding. No scope of the binder holds it, so a query cannot
+name the column.
+
+
+
 ### `physical::SubPlan`
 
 *Struct*
 
-One subquery of a [`PhysicalPlan::SubqueryEval`]. Not produced yet.
+One subquery of a [`PhysicalPlan::SubqueryEval`], or of the value of a `SET` or a
+`DECLARE`.
 
 **Fields:**
+- `id: vauban_binder::SubqueryId` - The identity of the bound node this plan was built from; the executor finds the
 - `plan: PhysicalPlan` - The plan of the subquery.
 - `correlated: bool` - True when the plan reads a column of the outer row, which makes it run once per
 
@@ -472,6 +486,76 @@ One subquery of a [`PhysicalPlan::SubqueryEval`]. Not produced yet.
   - `fn clone(self: &Self) -> SubPlan`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `physical::row_id_binding`
+
+*Function*
+
+The binding that asks a [`PhysicalPlan::TableScan`] or a [`PhysicalPlan::IndexSeek`] of
+`table` to emit, after the columns of its `schema`, the
+[`RowId`](vauban_storage::RowId) of each row it reads.
+
+## The row identifier in the row stream
+
+A plan asks for row identifiers so that a write statement can reach, from a row of its
+input, the row of its target table that produced it. The identifier is an invisible
+column: it has no entry in any `schema`, and no expression of the plan reads it, so the
+positions the binder resolved are left as they were. Each row carries the identifiers
+after its visible values, as a tail:
+
+- a scan or a seek appends one value per row-identifier binding of its `columns`;
+- `Filter`, `Top`, `Sort`, `TopN` and `SubqueryEval` hand the row over, tail included;
+- `Project` appends the tail of its input after the values it computes;
+- a join puts the visible values of both sides first, then the tail of the left side,
+  then that of the right; a side padded with `NULL` has a `NULL` per identifier;
+- `Distinct`, the aggregates and the set operators build rows of their own, without
+  a tail.
+
+[`PhysicalPlan::row_id_tables`] lists the table each value of the tail belongs to, in
+that order (`tests/row_id.rs`, `the_tail_follows_the_join_order`).
+
+The binding is recognised by its `column`, which holds the table, negated and moved one
+down so that it stays below 0, the identifier the binder gives a computed column, and
+below the identifiers of the columns of a table, which start at 1 (`tests/row_id.rs`,
+`the_binding_names_its_table`). Its `index` is 0, a position inside each row of a table
+with a column: a reader that picks the values of `columns` by `index` without telling
+this binding apart still reads inside the row.
+
+`None` for a table whose identifier does not fit in a column identifier.
+
+```rust
+fn row_id_binding(table: vauban_catalog::TableId) -> Option<vauban_binder::ColumnBinding>
+```
+
+
+
+### `physical::row_id_table`
+
+*Function*
+
+The table a row-identifier binding names, `None` for the binding of a column
+(`tests/row_id.rs`, `the_binding_names_its_table`).
+
+```rust
+fn row_id_table(binding: &vauban_binder::ColumnBinding) -> Option<vauban_catalog::TableId>
+```
+
+
+## Methods of `physical::PhysicalPlan`
+
+### `physical::PhysicalPlan::row_id_tables`
+
+*Function*
+
+The table of each row identifier the rows of this node carry after their visible
+values, in the order of the tail ([`row_id_binding`]). Empty for a plan nothing
+asked a row identifier of.
+
+```rust
+fn row_id_tables(self: &Self) -> Vec<TableId>
+```
 
 
 ## Module `plan`

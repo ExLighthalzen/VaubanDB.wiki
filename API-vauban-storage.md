@@ -95,10 +95,10 @@ Durable implementation of [`crate::Storage`] over a directory of paged files.
 The structure holds the directory, the open files, the control block read from
 `vauban.ctl` and the buffer pool over the data file. On the path of the engine, pages of
 `data` are read and written through the pool: a caller `pin`s a page rather than reading
-it, and the `seek` and the `read_exact` / `write_all` of the file layer are issued from
-there. [`DiskStorage::data`] is a second `pub(crate)` handle on the same file, which the
-tests of this module use to write a page behind the pool, and which the allocator
-([`alloc`]) grows. The `impl Storage` is in `storage_impl`.
+it, and the reads and writes of the file layer are issued from there.
+[`DiskStorage::data`] is a second `pub(crate)` handle on the same file, which the tests of
+this module use to write a page behind the pool, and which the allocator ([`alloc`]) grows;
+each access of the file layer names its own offset, so the two may move pages at once. The `impl Storage` is in `storage_impl`.
 
 **Methods:**
 

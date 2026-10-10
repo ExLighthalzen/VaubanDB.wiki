@@ -14,7 +14,8 @@ crates are synchronous and run on the blocking pool.
 | `login.rs` | LOGIN7 handling and the login response |
 | `state.rs`, `set_options.rs` | per-session state and `SET` options |
 | `sink.rs` | `ResultSink` and its TDS implementation |
-| `batch.rs`, `fake_engine.rs` | batch and RPC dispatch, the `WAITFOR DELAY` fallback |
+| `batch.rs`, `fake_engine.rs` | the program of a batch or of a called level, the `WAITFOR DELAY` fallback |
+| `procedures.rs` | calls: system procedures, `EXEC('…')` and `sp_executesql`, each in a level of its own |
 | `statements.rs` | span, fragment and line of one statement inside the text it sits in |
 | `cancel.rs` | ATTENTION handling |
 | `disconnect.rs` | connection teardown and ATTENTION cleanup |
@@ -29,8 +30,8 @@ crates are synchronous and run on the blocking pool.
 - [`batch::Session`](#methods-of-batchsession)
 - [`cancel`](#module-cancel)
 - [`login`](#module-login)
-- [`nested`](#module-nested)
 - [`prepared`](#module-prepared)
+- [`procedures`](#module-procedures)
 - [`rpc`](#module-rpc)
 - [`server`](#module-server)
 - [`server::Engine`](#methods-of-serverengine)
@@ -142,12 +143,12 @@ The state and the execution of one connection after its login.
 
 **Methods:**
 
-- `fn run_nested(self: & mut Self, text: &str, params: &[NestedParam], sink: & mut dyn ResultSink) -> SqlResult<NestedOutcome>` - Runs `text` like the body of `sp_executesql`: a fresh variable scope filled from
-- `fn run_rpc(self: & mut Self, rpc: &Rpc, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs an RPC ([MS-TDS] 2.2.6.6). Same contract as [`super::batch::Session::run_batch`].
+- `fn run_nested(self: & mut Self, text: &str, params: &[NestedParam], sink: & mut dyn ResultSink) -> SqlResult<NestedOutcome>` - Runs `text` like the body of `sp_executesql` an RPC calls: a level of its own whose
 - `fn new(engine: Arc<Engine>, state: SessionState) -> Self` - Wraps the state built at login with the shared engine.
 - `fn state(self: &Self) -> &SessionState` - The state of the session (SPID, database, `SET` options…).
 - `fn cancel_handle(self: &Self) -> CancelHandle` - A handle that cancels the running request (ATTENTION).
 - `fn run_batch(self: & mut Self, text: &str, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs a SQL batch ([MS-TDS] 2.2.6.7): one DONE per statement, in order, `more` set on
+- `fn run_rpc(self: & mut Self, rpc: &Rpc, sink: & mut dyn ResultSink) -> SqlResult<()>` - Runs an RPC ([MS-TDS] 2.2.6.6). Same contract as [`super::batch::Session::run_batch`].
 
 **Trait Implementations:**
 
@@ -190,12 +191,12 @@ the same flag.
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> CancelHandle`
 - **Clone**
   - `fn clone(self: &Self) -> CancelHandle`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> CancelHandle`
 
 
 ## Module `login`
@@ -251,19 +252,28 @@ fn banner_with_edition(edition: &str) -> String
 ```
 
 
-## Module `nested`
+## Module `prepared`
 
-### `nested::NestedOutcome`
+### `prepared::PreparedStatements`
 
 *Struct*
 
-What a nested batch leaves behind once its tokens are sent.
+Per-session table of prepared handles. Handles start at 1 and are not reused.
+
+
+## Module `procedures`
+
+### `procedures::NestedOutcome`
+
+*Struct*
+
+What a called level leaves behind once its tokens are sent.
 
 **Fields:**
 - `outputs: Vec<(String, vauban_types::Value)>` - Final values of the `output` parameters, in declaration order.
 - `return_status: i32` - `RETURN` status: the value of an explicit `RETURN`, `0` on a text that ran to its end
 - `rowcount: i64` - `@@ROWCOUNT` once the text is done: what its last executed statement left, unchanged
-- `failed: bool` - `true` when an error stopped the text before it finished.
+- `failed: bool` - `true` when an error of the text, or of a text it called, reached the client.
 - `had_result_set: bool` - `true` when the nested text emitted at least one result set.
 
 **Trait Implementations:**
@@ -277,11 +287,11 @@ What a nested batch leaves behind once its tokens are sent.
 
 
 
-### `nested::NestedParam`
+### `procedures::NestedParam`
 
 *Struct*
 
-One parameter of a nested batch, declared before the text is bound.
+One parameter of a called level, declared before its text is bound.
 
 **Fields:**
 - `name: String` - Variable name, `@` included.
@@ -291,21 +301,12 @@ One parameter of a nested batch, declared before the text is bound.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &NestedParam) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> NestedParam`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-
-
-## Module `prepared`
-
-### `prepared::PreparedStatements`
-
-*Struct*
-
-Per-session table of prepared handles. Handles start at 1 and are not reused.
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NestedParam) -> bool`
 
 
 ## Module `rpc`
@@ -320,16 +321,16 @@ Which of the two descriptions a [`ProcAction::Describe`] asks for.
 - `FirstResultSet` - Columns of the first result set of the batch.
 - `UndeclaredParameters` - Parameters the batch uses without declaring them.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &DescribeKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DescribeKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DescribeKind) -> bool`
 
 
 
@@ -351,12 +352,12 @@ What the session should do after a system procedure has been resolved.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ProcAction`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ProcAction) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ProcAction`
 
 
 
@@ -422,6 +423,8 @@ One column of a static procedure result set.
 - `name: String` - Column name sent in COLMETADATA.
 - `ty: vauban_types::TypeInfo` - SQL type, nullability and collation sent in COLMETADATA.
 
+**Traits:** Eq
+
 **Trait Implementations:**
 
 - **PartialEq**
@@ -435,22 +438,14 @@ One column of a static procedure result set.
 
 ### `rpc::SystemProcedureResolver`
 
-*Type Alias*: `fn(...)`
+*Type Alias*: `dyn Fn`
 
-Function registered by `vauban-compat` at process start-up.
+Resolver of system procedures: maps a procedure name and its arguments to the action the
+session runs, or `None` when the name is not a system procedure (error 2812).
 
-
-
-### `rpc::register_system_procedure_resolver`
-
-*Function*
-
-Registers the compatibility-layer resolver without introducing a `session → compat`
-dependency cycle. Repeated registration is harmless, like the function registry.
-
-```rust
-fn register_system_procedure_resolver(resolver: SystemProcedureResolver)
-```
+`vauban-compat` provides one (`resolve_system_procedure`); the caller that builds the
+[`crate::Engine`] hands it over with [`crate::Engine::with_system_procedures`], which keeps
+`session` free of a dependency on `compat`.
 
 
 ## Module `server`
@@ -468,7 +463,8 @@ engine alive while it runs a statement (the binder takes a snapshot through them
 
 [`Engine::new`] builds the [`TransactionManager`] over the storage and runs
 [`Catalog::bootstrap`], so that a fresh instance holds its system databases before the
-first login.
+first login. [`Engine::with_system_procedures`] builds it likewise and installs the
+resolver of system procedures.
 
 **Fields:**
 - `storage: std::sync::Arc<dyn Storage>` - The storage engine behind every table.
@@ -478,6 +474,7 @@ first login.
 **Methods:**
 
 - `fn new(storage: Arc<dyn Storage>) -> Self` - Builds the engine over the storage the caller chose: a [`TransactionManager`] on
+- `fn with_system_procedures(storage: Arc<dyn Storage>, resolver: Arc<SystemProcedureResolver>) -> Self` - Builds the engine as [`Engine::new`] does, with `resolver` serving the system
 
 
 
@@ -559,6 +556,26 @@ start-up, where a panic is allowed; the message carries the
 
 ```rust
 fn new(storage: Arc<dyn Storage>) -> Self
+```
+
+
+
+### `server::Engine::with_system_procedures`
+
+*Function*
+
+Builds the engine as [`Engine::new`] does, with `resolver` serving the system
+procedures a session calls by RPC or by `EXEC`.
+
+The resolver belongs to this engine: two engines in one process may carry different
+resolvers, and an engine built by [`Engine::new`] carries no resolver.
+
+## Panics
+
+As [`Engine::new`].
+
+```rust
+fn with_system_procedures(storage: Arc<dyn Storage>, resolver: Arc<SystemProcedureResolver>) -> Self
 ```
 
 
@@ -667,14 +684,14 @@ before reparsing the following statement (`parse_options`).
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SetOptions) -> bool`
-- **Default**
-  - `fn default() -> Self`
 - **Clone**
   - `fn clone(self: &Self) -> SetOptions`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SetOptions) -> bool`
+- **Default**
+  - `fn default() -> Self`
 
 
 
@@ -768,8 +785,8 @@ sinks of the tests.
 
 Rule of the DONE: `done(rowcount, more)` does not carry the error flag. A call to
 `error()` since the last `done()` makes the TDS implementation emit
-`DoneStatus::ERROR`; `cur_cmd` is 0xC1 (SELECT) when `columns()` was emitted since the
-last `done()`, 0 otherwise.
+`DoneStatus::ERROR`; `cur_cmd` is the one [`ResultSink::next_cur_cmd`] named since the
+last `done()`, else 0xC1 (SELECT) when `columns()` was emitted since then, 0 otherwise.
 
 **Methods:**
 
@@ -783,6 +800,7 @@ last `done()`, 0 otherwise.
 - `return_status`: The return status of a stored procedure ([MS-TDS] 2.2.7 RETURNSTATUS).
 - `done_in_proc`: A statement ends inside a nested batch or a procedure ([MS-TDS] 2.2.7 DONEINPROC).
 - `done_proc`: The nested batch or procedure ends: DONEPROC after the last DONEINPROC
+- `next_cur_cmd`: The `CurCmd` of the next `done` or `done_in_proc`, which closes a statement of that
 
 
 
@@ -810,6 +828,7 @@ signal.
   - `fn done_in_proc(self: & mut Self, rowcount: Option<u64>, more: bool) -> SqlResult<()>`
   - `fn done_proc(self: & mut Self, rowcount: Option<u64>) -> SqlResult<()>`
   - `fn info(self: & mut Self, msg: &InfoMessage) -> SqlResult<()>`
+  - `fn next_cur_cmd(self: & mut Self, cur_cmd: u16) -> SqlResult<()>`
   - `fn error(self: & mut Self, err: &SqlError) -> SqlResult<()>`
   - `fn env_change(self: & mut Self, change: &EnvChange) -> SqlResult<()>`
   - `fn return_value(self: & mut Self, name: &str, ty: &TypeInfo, value: &Value) -> SqlResult<()>`
@@ -882,9 +901,9 @@ Not held here yet: the batch variables.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionState) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SessionState`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionState) -> bool`
