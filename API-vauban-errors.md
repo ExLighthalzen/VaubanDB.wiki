@@ -476,6 +476,7 @@ their tests.
 - `fn aggregate_in_where() -> Self` - Error 147, severity 15, state 1 (`SELECT a FROM dbo.t2 WHERE COUNT(*) > 1;`): a
 - `fn order_by_item_not_in_distinct_select_list() -> Self` - Error 145, severity 15, state 1 (`SELECT DISTINCT a FROM dbo.t2 ORDER BY b;`): an
 - `fn set_operator_column_count_mismatch() -> Self` - Error 205, severity 16, state 1
+- `fn nesting_level_exceeded(limit: u32) -> Self` - Error 217, severity 16, state 1: a call would open a level past `limit`, the
 - `fn transaction_count_after_execute(previous: i64, current: i64) -> Self` - Error 266, severity 16, state 2
 - `fn subquery_returned_more_than_one_value() -> Self` - Error 512, severity 16, state 1 (`SELECT (SELECT a FROM dbo.tv);` over two rows): a
 - `fn conflicting_locking_hints() -> Self` - Error 1047, severity 15, state 1
@@ -556,16 +557,16 @@ their tests.
 
 **Trait Implementations:**
 
-- **Display**
-  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SqlError) -> bool`
 - **From**
   - `fn from(err: InternalError) -> Self`
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> SqlError`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SqlError) -> bool`
 
 
 

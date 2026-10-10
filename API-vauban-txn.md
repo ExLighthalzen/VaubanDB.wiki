@@ -851,13 +851,17 @@ lock manager (shared locks held or released, 1222, 1205).
 
 **Methods:**
 
-- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
-- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
-- `fn active_locks(self: &Self) -> Vec<LockInfo>` - The locks held and the requests waiting, resource by resource in the order of
 - `fn set_versioning_options(self: &Self, db: DbId, opts: VersioningOptions)` - Replaces the options of `db`, the call the executor makes after
 - `fn versioning_options(self: &Self, db: DbId) -> VersioningOptions` - The options of `db`: what was last pushed, both off otherwise
 - `fn begin_in(self: &Self, db: DbId, isolation: IsolationLevel) -> SqlResult<TxnHandle>` - Opens a transaction on `db` at `isolation` and returns its handle.
 - `fn versioning_mode(self: &Self, txn: &TxnHandle) -> VersioningMode` - The mode the reads of `txn` are served at, at its own level: the table of the module
+- `fn active_locks(self: &Self) -> Vec<LockInfo>` - The locks held and the requests waiting, resource by resource in the order of
+- `fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>` - Takes the table lock the hints ask for before one instruction walks the rows of
+- `fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Gives back a table lock that was to end with the instruction.
+- `fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>` - When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
+- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
+- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
+- `fn wait_for_schema_stability(self: &Self, txn: &TxnHandle, table: TableId, timeout: LockTimeout, wait: &LockWait) -> SqlResult<bool>` - Waits, as the binding of a statement that names `table` does, until no other
 - `fn new(storage: Arc<dyn Storage>) -> Self` - A manager over `storage`, with an empty open-transaction list, the next identifier from
 - `fn bump_next_id_above_storage(self: &Self)` - Raises the next identifier above [`Storage::committed_txn_high_water`] when a second
 - `fn locks(self: &Self) -> &LockManager` - The lock manager of this server, for the callers that name a mode or a resource
@@ -878,9 +882,6 @@ lock manager (shared locks held or released, 1222, 1205).
 - `fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> SqlResult<()>` - Gives back the shared lock of a row read that was to end with the row.
 - `fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<()>` - Takes the exclusive lock `txn` needs to change one row, held until it commits or
 - `fn set_deadlock_priority(self: &Self, txn: &TxnHandle, priority: i16)` - Sets the `DEADLOCK_PRIORITY` of an open transaction, read when a cycle has to pick a
-- `fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>` - Takes the table lock the hints ask for before one instruction walks the rows of
-- `fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Gives back a table lock that was to end with the instruction.
-- `fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>` - When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
 
 
 ## Methods of `manager::TransactionManager`
@@ -1761,15 +1762,15 @@ What granularity one instruction uses on one table.
 - `TableShared` - An `S` on the table was taken; row shared locks can be skipped.
 - `TableExclusive` - An `X` on the table was taken; another transaction's [`TransactionManager::read_lock`]
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableLockDecision) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableLockDecision`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableLockDecision) -> bool`

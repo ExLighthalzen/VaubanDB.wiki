@@ -323,7 +323,7 @@ Isolation level and lock timeout are the session-wide defaults set by
 - `lock_timeout: vauban_txn::LockTimeout` - The lock timeout of the session, applied when a lock is taken.
 - `nocount: bool` - `SET NOCOUNT` of the running level: when set, a program hands the end of a
 - `nest_level: u32` - How many calls deep the running level is: 0 for the batch, one more for each
-- `max_nest_level: Option<u32>` - The deepest level a call may open, unbounded when `None`.
+- `max_nest_level: Option<u32>` - The deepest level a call may open, unbounded when `None`; 32 by default
 
 **Trait Implementations:**
 
