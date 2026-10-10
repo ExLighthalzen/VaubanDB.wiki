@@ -514,6 +514,11 @@ A column of a [`TableMeta`].
 - `identity: Option<IdentitySpec>` - `IDENTITY` property of the column, `None` for a column declared without the clause.
 - `computed: Option<vauban_parser::Expr>` - Expression of a computed column, the tree read back from its normalised text, `None`
 
+**Methods:**
+
+- `fn computed_text(self: &Self) -> Option<String>` - The stored text of the expression of a computed column, `None` for a stored column:
+- `fn default_text(self: &Self) -> Option<String>` - The stored text of the `DEFAULT` of the column, `None` for a column without one: the text
+
 **Traits:** Eq
 
 **Trait Implementations:**
@@ -548,16 +553,20 @@ answering `OBJECT_NAME` for a table as for a constraint. The `FOREIGN KEY`, `CHE
 - `Check{ constraint: crate::ids::ObjectId, system_named: bool, expr: vauban_parser::Expr, definition: String }` - `CHECK`.
 - `Default{ constraint: crate::ids::ObjectId, system_named: bool, column: crate::ids::ColumnId, expr: vauban_parser::Expr }` - `DEFAULT`.
 
+**Methods:**
+
+- `fn expression_text(self: &Self) -> Option<String>` - The stored text of the expression of a `CHECK` or of a `DEFAULT`, `None` for the
+
 **Traits:** Eq
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ConstraintMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 
 
 
@@ -662,12 +671,12 @@ An index, as `sys.indexes` publishes it.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexMeta) -> bool`
 
 
 
@@ -909,13 +918,13 @@ metadata of its key (`tests/snapshot.rs`,
 `indexes_of_after_create_index_has_two`).
 
 The [`IndexMeta`] are copied in when the snapshot is built, from the `IndexStore` of
-`index.rs` refreshed against `storage` (module documentation), so a snapshot keeps the
-answer it was built with. Two shapes that rule decides:
+`index.rs` refreshed against `storage` and kept to the indexes the transaction sees
+(module documentation), so a snapshot keeps the answer it was built with. Two shapes
+that rule decides:
 
-- an index whose `DROP INDEX` is deferred to the `COMMIT` is out of a snapshot built
-  before that commit — `index.rs` marks the entry and `IndexStore::of_table` skips a
-  marked one — for the transaction that asked for the drop as for another one, while
-  `storage` still holds the index. A `ROLLBACK` clears the mark, and a snapshot built
+- an index whose `DROP INDEX` is deferred to the `COMMIT` is out of a snapshot of the
+  transaction that asked for the drop, and in the snapshot of another one, while
+  `storage` still holds the index. A `ROLLBACK` puts it back, and a snapshot built
   afterwards carries the index again (`tests/snapshot.rs`,
   `a_dropped_index_leaves_the_snapshot_after_commit`,
   `a_rolled_back_drop_index_is_in_the_snapshot_again`);

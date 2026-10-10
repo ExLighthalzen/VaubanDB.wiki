@@ -479,6 +479,8 @@ their tests.
 - `fn nesting_level_exceeded(limit: u32) -> Self` - Error 217, severity 16, state 1: a call would open a level past `limit`, the
 - `fn transaction_count_after_execute(previous: i64, current: i64) -> Self` - Error 266, severity 16, state 2
 - `fn subquery_returned_more_than_one_value() -> Self` - Error 512, severity 16, state 1 (`SELECT (SELECT a FROM dbo.tv);` over two rows): a
+- `fn column_name_not_permitted(name: &str) -> Self` - Error 128, severity 15, state 1 (`CREATE TABLE dbo.t (a int, b int DEFAULT a);`): a
+- `fn subquery_not_allowed_here() -> Self` - Error 1046, severity 15, state 1
 - `fn conflicting_locking_hints() -> Self` - Error 1047, severity 15, state 1
 - `fn nolock_not_allowed_on_target() -> Self` - Error 1065, severity 15, state 1 (`UPDATE dbo.lone WITH (NOLOCK) SET a = 1;`):
 - `fn foreign_key_references_invalid_column(constraint: &str, column: &str, table: &str) -> Self` - Error 1769, severity 16, state 1

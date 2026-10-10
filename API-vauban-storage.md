@@ -161,10 +161,12 @@ three files are created in it; anything else it may hold is left alone, so that 
 `tls/` directory the server writes does not make it look like an instance.
 
 `data` and `wal` are created first, then `vauban.ctl` is written and `sync_all`ed. A
-crash between the two steps therefore leaves `data` or `wal` without a `vauban.ctl`,
-which the next `open` reports as corruption rather than creating an instance over the
-files already there; a crash before them leaves a directory this `open` treats as the
-empty one it is.
+crash between the two steps leaves `data` or `wal` without a `vauban.ctl`. When both
+are empty or absent, the creation had written nothing yet: the next `open` removes
+them and creates the instance again (test
+`open_completes_a_creation_stopped_before_its_control_file`). When one of them holds
+bytes, the next `open` reports corruption rather than creating an instance over them;
+a crash before them leaves a directory this `open` treats as the empty one it is.
 
 ## Reopening
 
@@ -174,8 +176,9 @@ writes is
 [`InternalError::Corruption`], and this build does not migrate it. `data` and `wal`
 are then opened as they stand; either of the two missing is
 [`InternalError::Corruption`] naming the file, and so is a `data` whose size is not a
-whole number of pages. A directory that holds `data` or `wal` without a `vauban.ctl`
-is corruption too: it holds part of an instance, and this build does not complete it.
+whole number of pages. A directory that holds a non-empty `data` or `wal` without a
+`vauban.ctl` is corruption too: it holds part of an instance, and this build does not
+complete it.
 
 The journal is opened by [`wal::Wal::open`], which scans its records and truncates a
 tail an unfinished append left behind.

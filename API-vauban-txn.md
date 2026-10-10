@@ -1058,8 +1058,8 @@ The [`CommitAction`]s registered with
 unrun (`tests/txn_actions.rs`, `a_committed_compensation_leaves_the_table`).
 
 [`Storage::commit`] is called next and the transaction leaves
-[`TransactionManager::active_sessions`] afterwards, under the same lock (module
-documentation above). A transaction that wrote nothing commits fine: `storage` accepts
+[`TransactionManager::active_sessions`] afterwards; neither step holds the state lock
+(module documentation above). A transaction that wrote nothing commits fine: `storage` accepts
 it (unit test `horizon_and_xmin_fall_back_on_the_next_id`). A snapshot another
 transaction took while `txn` was open keeps hiding the writes of `txn` after the
 commit; the snapshot it takes next shows them (`tests/txn_basic.rs`,
@@ -1325,8 +1325,9 @@ The [`RollbackAction`]s registered with
 [`TransactionManager::register_on_rollback`] run first, in **reverse** registration
 order (`tests/txn_actions.rs`, `create_compensated_on_rollback`,
 `rollback_actions_run_in_reverse_order`), and the [`CommitAction`]s are dropped unrun
-(`tests/txn_actions.rs`, `a_rolled_back_deferred_drop_keeps_the_table`). Then the same
-order and the same lock as [`TransactionManager::commit`]: after the call, a row `txn`
+(`tests/txn_actions.rs`, `a_rolled_back_deferred_drop_keeps_the_table`). Then
+[`Storage::rollback`], and the transaction leaves the list of open ones, both under the
+state lock (module documentation above): after the call, a row `txn`
 inserted is hidden from a later snapshot and a row it deleted is back
 (`tests/txn_basic.rs`, `rollback_hides_the_row`).
 

@@ -68,8 +68,9 @@ of a sort followed by a top (`sort::try_top_n`; `tests/aggregate_sort.rs`,
 # Where the context comes from
 
 [`PlanContext`] carries one thing, [`PlanCatalog`], keyed on the
-[`TableId`](vauban_storage::TableId) a bound `Scan` holds. [`StorageIndexes`] is the
-production implementation, [`NoIndexes`] the one that reports no index, and
+[`TableId`](vauban_storage::TableId) a bound `Scan` holds. [`SnapshotIndexes`] is the
+production implementation, which keeps the indexes of [`StorageIndexes`] to those the
+snapshot of the binding sees, [`NoIndexes`] the one that reports no index, and
 [`testing::FakeCatalog`] the double the rule tests declare their indexes with. The
 reasons for this shape are in `context.rs`.
 
@@ -117,14 +118,14 @@ Meant for a caller that has no catalogue yet, and the one the tests of
 
 **Trait Implementations:**
 
-- **PlanCatalog**
-  - `fn indexes_of(self: &Self, _table: TableId) -> Vec<(IndexId, IndexShape)>` - Answers the empty vector for any table.
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> NoIndexes`
+- **PlanCatalog**
+  - `fn indexes_of(self: &Self, _table: TableId) -> Vec<(IndexId, IndexShape)>` - Answers the empty vector for any table.
 - **Clone**
   - `fn clone(self: &Self) -> NoIndexes`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -154,6 +155,35 @@ What [`plan`](crate::plan) is given besides the statement.
 
 **Fields:**
 - `catalog: &'a dyn PlanCatalog` - The indexes the rules may choose from.
+
+
+
+### `context::SnapshotIndexes`
+
+*Struct*
+
+The [`PlanCatalog`] of a statement bound against a [`CatalogSnapshot`]: the indexes
+`storage` holds for a table, kept to those the snapshot sees.
+
+`storage` holds an index from its `CREATE INDEX` on, committed or not, while the snapshot
+sees it under the rules of the transaction it was built for: another transaction's
+`CREATE INDEX` it has not committed is left out of the plan, and so is an index the
+transaction of the snapshot has dropped and not committed yet
+(`crates/vauban-session/tests/ddl_visibility.rs`,
+`an_uncommitted_create_index_is_waited_for_then_left_out`). A table the snapshot does not
+hold keeps the answer of `storage`.
+
+**Generic Parameters:**
+- 'a
+
+**Fields:**
+- `storage: &'a dyn Storage` - The storage the shapes of the indexes are read from.
+- `snapshot: &'a vauban_catalog::CatalogSnapshot` - The snapshot the statement was bound against.
+
+**Trait Implementations:**
+
+- **PlanCatalog**
+  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The answer of [`StorageIndexes`], less the indexes the snapshot does not list for
 
 
 
@@ -311,16 +341,16 @@ The five kinds of [`JoinKind`] plus the two a decorrelated subquery produces: an
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
+- **From**
+  - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
 - **Clone**
   - `fn clone(self: &Self) -> PhysicalJoinKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &PhysicalJoinKind) -> bool`
-- **From**
-  - `fn from(kind: JoinKind) -> Self` - Maps the five bound kinds onto the five of the same name; `Semi` and `AntiSemi`
 
 
 
@@ -401,9 +431,10 @@ of the consumers rather than pass unnoticed.
 
 The variants that carry no relational plan — DDL, `USE`, the transaction statements —
 hold the payload the binder built, unchanged: planning has nothing to choose for them,
-and `plan.rs` moves them across. A `DECLARE` and a `SET` carry, beside that payload,
-the plan of each subquery their expression holds ([`SubPlan`]), since an expression
-evaluated outside a plan has no operator to hang one on.
+and `plan.rs` moves them across. A `DECLARE`, a `SET`, the condition of an `IF` or of a
+`WHILE` and a `RETURN` carry, beside their expression, the plan of each subquery it
+holds ([`SubPlan`], [`StatementExpr`]), since an expression evaluated outside a plan has
+no operator to hang one on.
 
 **Variants:**
 - `Query(PhysicalPlan)` - A `SELECT` and its physical plan.
@@ -416,12 +447,12 @@ evaluated outside a plan has no operator to hang one on.
 - `SetVariable{ name: String, value: vauban_binder::BoundExpr, subplans: Vec<SubPlan> }` - `SET @x = e`, the assignment of one variable.
 - `SelectAssign{ input: PhysicalPlan, assignments: Vec<(String, vauban_binder::BoundExpr)> }` - `SELECT @x = a, @y = b FROM t …`, the assignment of variables from the rows of a
 - `Declare(Vec<PhysicalDeclaration>)` - `DECLARE @a int, @b varchar(10) = 'x'`, in the order the declarations were written.
-- `If{ condition: vauban_binder::BoundExpr, then_: Box<PhysicalStatement>, else_: Option<Box<PhysicalStatement>> }` - `IF p stmt [ELSE stmt]`, both branches planned.
-- `While{ condition: vauban_binder::BoundExpr, body: Box<PhysicalStatement> }` - `WHILE p stmt`, body planned.
+- `If{ condition: StatementExpr, then_: Box<PhysicalStatement>, else_: Option<Box<PhysicalStatement>> }` - `IF p stmt [ELSE stmt]`, both branches planned.
+- `While{ condition: StatementExpr, body: Box<PhysicalStatement> }` - `WHILE p stmt`, body planned.
 - `Block(Vec<PhysicalStatement>)` - `BEGIN … END`, the statements planned in the order they were written.
 - `Break` - `BREAK`.
 - `Continue` - `CONTINUE`.
-- `Return(Option<vauban_binder::BoundExpr>)` - `RETURN [e]`, the expression being `None` for a bare `RETURN`.
+- `Return(Option<StatementExpr>)` - `RETURN [e]`, the expression being `None` for a bare `RETURN`.
 - `Goto{ label: String }` - `GOTO label`, the name carried across from the bound statement: there is nothing to
 - `Label{ name: String }` - `label:`, carried across from the bound statement. Runs nothing.
 - `Print(vauban_binder::BoundExpr)` - `PRINT e`.
@@ -469,12 +500,40 @@ name the column.
 
 
 
+### `physical::StatementExpr`
+
+*Struct*
+
+An expression a statement evaluates outside any plan — the condition of an `IF` or of a
+`WHILE`, the value of a `RETURN` — and the plans of the subqueries it holds.
+
+The bound expression is carried across unchanged; `subplans` is what planning adds, one
+plan per subquery written directly in `expr`, in the order
+[`SubqueryEval`](PhysicalPlan::SubqueryEval) lists them. A subquery nested in one of
+those is planned inside the plan of its parent, as it is in a query.
+
+**Fields:**
+- `expr: vauban_binder::BoundExpr` - The expression, as the binder bound it.
+- `subplans: Vec<SubPlan>` - One plan per subquery `expr` holds, empty for `IF 1 = 1`
+
+**Trait Implementations:**
+
+- **From**
+  - `fn from(expr: BoundExpr) -> Self` - An expression planned with no subquery plan, which is what an expression that holds
+- **Clone**
+  - `fn clone(self: &Self) -> StatementExpr`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
 ### `physical::SubPlan`
 
 *Struct*
 
-One subquery of a [`PhysicalPlan::SubqueryEval`], or of the value of a `SET` or a
-`DECLARE`.
+One subquery of a [`PhysicalPlan::SubqueryEval`], or of an expression a statement
+evaluates outside any plan ([`PhysicalDeclaration`], [`StatementExpr`],
+[`PhysicalStatement::SetVariable`]).
 
 **Fields:**
 - `id: vauban_binder::SubqueryId` - The identity of the bound node this plan was built from; the executor finds the
@@ -607,14 +666,14 @@ let _ = ctx.catalog.indexes_of(TableId(1));
 
 **Trait Implementations:**
 
-- **PlanCatalog**
-  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
-- **Default**
-  - `fn default() -> FakeCatalog`
 - **Clone**
   - `fn clone(self: &Self) -> FakeCatalog`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PlanCatalog**
+  - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
+- **Default**
+  - `fn default() -> FakeCatalog`
 
 
 ## Methods of `testing::FakeCatalog`

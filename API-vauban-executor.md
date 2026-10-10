@@ -593,7 +593,7 @@ host that opens a context per statement").
 **Methods:**
 
 - `statement`: Runs one statement that holds no other one: `stmt`, or the root at `site` when
-- `condition`: Evaluates the condition of an `IF` or of a `WHILE` written at `site`: `Ok(true)`
+- `condition`: Evaluates the condition of an `IF` or of a `WHILE` written at `site` by running
 - `within`: Runs `step` in a context opened for it, then closes that context: the value of a
 - `locate`: Puts on `err`, an error the interpreter raised itself at `site` (a jump that leaves
 - `raise`: Hands `err` to the sink, with the end of its statement, once the interpreter decided

@@ -86,10 +86,10 @@ One aggregate computed by a [`LogicalPlan::Aggregate`]..
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> AggregateCall`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> AggregateCall`
 
 
 
@@ -105,10 +105,10 @@ One `WHEN … THEN …` arm of a bound `CASE`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundCaseArm`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundCaseArm`
 
 
 
@@ -191,10 +191,23 @@ conversion is materialised as a [`BoundExprKind::Convert`] node.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExprKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExprKind`
+
+
+
+### `bound::BoundObjectExpression`
+
+*Struct*
+
+One object expression of [`TargetExpressions`], bound.
+
+**Fields:**
+- `column: Option<ColumnBinding>` - The column a `DEFAULT` or a computed column fills; `None` for a `CHECK`.
+- `constraint: Option<String>` - The name of the constraint, which message 547 prints for a `CHECK`; `None` for a
+- `expr: BoundExpr` - The expression, a predicate for a `CHECK`.
 
 
 
@@ -279,10 +292,10 @@ The plan of a subquery, with the identity the planner and the executor find it b
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundSubquery`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -327,10 +340,10 @@ have the name and the type to print without a catalogue.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ColumnBinding`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnBinding`
 
 
 
@@ -356,14 +369,14 @@ The AST keeps the form the user wrote, the bound plan keeps the meaning: `!<` be
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &CompareOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> CompareOp`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -391,10 +404,10 @@ with the others, is decided where the statement runs.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> DdlStatement`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -436,10 +449,10 @@ A `DELETE`, bound.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> DeletePlan`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> DeletePlan`
 
 
 
@@ -457,13 +470,14 @@ second, a `Values` of one empty row for the third.
 - `table: vauban_catalog::TableId` - The table written into, as the catalogue holds it in
 - `columns: Vec<ColumnBinding>` - The target columns, in the order the rows of `source` fill them: the written column
 - `source: Box<LogicalPlan>` - The rows to insert, one column of the schema per entry of `columns`.
+- `target: TargetExpressions` - The `DEFAULT` of each column of the table that `columns` leaves out, the computed
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> InsertPlan`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> InsertPlan`
 
 
 
@@ -489,14 +503,14 @@ into another shape without the plan saying `Right`.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &JoinKind) -> bool`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Clone**
   - `fn clone(self: &Self) -> JoinKind`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &JoinKind) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -529,10 +543,12 @@ reads the words into this struct and raises 1047 and 1065.
 - `fn locks_the_table(self: &Self) -> bool` - Whether the hints ask for a lock on the whole table: `TABLOCK` or `TABLOCKX`.
 - `fn locks_exclusively(self: &Self) -> bool` - Whether the hints ask for an exclusive lock: `XLOCK` or `TABLOCKX`.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> LockHints`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LockHints) -> bool`
 - **Default**
@@ -541,8 +557,6 @@ reads the words into this struct and raises 1047 and 1065.
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Clone**
-  - `fn clone(self: &Self) -> LockHints`
 
 
 
@@ -560,14 +574,14 @@ A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LogicalOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LogicalOp`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -600,10 +614,10 @@ belongs to the `executor`.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> LogicalPlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -619,10 +633,10 @@ One column of an [`OutputSchema`].
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> OutputColumn`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -656,10 +670,10 @@ A `SELECT … INTO`, bound.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> SelectIntoPlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -678,14 +692,14 @@ Which set operator a [`LogicalPlan::SetOp`] applies..
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SetOpKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SetOpKind`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -702,10 +716,10 @@ One key of a [`LogicalPlan::Sort`]..
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> SortKey`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -731,14 +745,34 @@ first is not `NULL`) therefore shifts nothing for the subqueries evaluated after
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SubqueryId) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SubqueryId`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SubqueryId) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SubqueryId`
+
+
+
+### `bound::TargetExpressions`
+
+*Struct*
+
+The object expressions of the table a DML statement writes, each parsed from the text
+the catalogue stores and bound once for the statement.
+
+Each expression reads the row of the **table**: a [`BoundExprKind::ColumnRef`] in it
+carries the `ordinal` of the column in the row `storage` hands out, as the columns of a
+`Scan` of the table do (`tests/catalog_view.rs`,
+`an_insert_carries_the_bound_object_expressions_of_its_table`). A `DEFAULT` and a computed column keep the type they are written with; the conversion
+towards the column is the one an explicit value goes through.
+
+**Fields:**
+- `defaults: Vec<BoundObjectExpression>` - One entry per column that takes its `DEFAULT`, in the order of the columns.
+- `computed: Vec<BoundObjectExpression>` - One entry per computed column, in the order of the columns.
+- `checks: Vec<BoundObjectExpression>` - One entry per `CHECK` constraint, each a predicate, in the order the table declares
 
 
 
@@ -759,10 +793,10 @@ The name of a transaction is kept as written and unquoted; SQL Server takes it o
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> TxnStatement`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> TxnStatement`
 
 
 
@@ -776,6 +810,7 @@ An `UPDATE`, bound.
 - `table: vauban_catalog::TableId` - The table written into.
 - `input: Box<LogicalPlan>` - The rows to update: the `Scan` of the table, under the `Filter` of the `WHERE` and,
 - `assignments: Vec<(ColumnBinding, BoundExpr)>` - One `SET c = e` per entry, in the order they were written: the column assigned and
+- `target: TargetExpressions` - The computed columns and the `CHECK` constraints of the table, bound against its
 
 **Trait Implementations:**
 
@@ -873,9 +908,10 @@ production, [`BindContext::scalar`] in the tests) and lives as long as the bindi
 
 The view of the catalogue the binder needs.
 
-No method has a default body: an implementation answers each question itself, so a
-question the production implementation leaves out does not compile instead of
-answering as an empty catalogue would. `catalog_view.rs` implements the trait for a
+One method has a default body, [`CatalogView::object_expressions`], which answers as a
+table without object expressions; each other method is answered by the implementation
+itself, so a question the production implementation leaves out does not compile instead
+of answering as an empty catalogue would. `catalog_view.rs` implements the trait for a
 [`CatalogSnapshot`](vauban_catalog::CatalogSnapshot), which is what `session` hands over
 in production, and `tests/catalog_view.rs` asks each method of it over a catalogue built
 by [`Catalog::bootstrap`](vauban_catalog::Catalog::bootstrap).
@@ -897,7 +933,21 @@ table a `FOREIGN KEY` of another table references (4712) by the execution of
 - `constraint_names_on_table`: Names of the constraints on `table` (`alter.rs`, 3728 on `DROP CONSTRAINT`).
 - `primary_key_columns`: Key columns of the `PRIMARY KEY` of `table`, when one is declared (`alter.rs`, the
 - `unique_key_on`: Whether `table` carries a unique index exactly on `columns`, in order (`alter.rs`,
+- `object_expressions`: The stored texts of the `DEFAULT`, computed column and `CHECK` expressions of the
 - `classify_table_reference`: Classifies the written name in the current database and default schema.
+
+
+
+### `context::ExpressionText`
+
+*Struct*
+
+The text of one object expression and what it belongs to.
+
+**Fields:**
+- `column: Option<vauban_catalog::ColumnId>` - The column a `DEFAULT` or a computed column belongs to; `None` for a `CHECK`.
+- `constraint: Option<String>` - The name of the constraint, for a `DEFAULT` and a `CHECK` that have one; `None` for a
+- `text: String` - The text the catalogue stores: `((0))` for `DEFAULT 0`, `([a]>=(0))` for
 
 
 
@@ -913,6 +963,10 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> NoVariables`
 - **VariableScope**
@@ -921,10 +975,22 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
   - `fn eq(self: &Self, other: &NoVariables) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> NoVariables`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `context::ObjectExpressionTexts`
+
+*Struct*
+
+The stored texts of the object expressions of one table, as
+[`CatalogView::object_expressions`] hands them out.
+
+**Fields:**
+- `name: Option<vauban_catalog::QualifiedName>` - The three-part name of the table, which a column qualified by it in a text resolves
+- `columns: Vec<crate::bound::ColumnBinding>` - The columns of the table, in the order of the row `storage` hands out, as
+- `defaults: Vec<ExpressionText>` - One entry per column that has a `DEFAULT`, in the order of the columns.
+- `computed: Vec<ExpressionText>` - One entry per computed column, in the order of the columns.
+- `checks: Vec<ExpressionText>` - One entry per `CHECK` constraint, in the order the table declares them.
 
 
 
@@ -942,10 +1008,10 @@ What [`CatalogView::resolve_table`] found behind a written name.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ResolvedTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ResolvedTable`
 
 
 
@@ -963,14 +1029,14 @@ What a resolved name turned out to be.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> ResolvedTableKind`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ResolvedTableKind`
 
 
 
@@ -1001,16 +1067,16 @@ value.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SessionOptions`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> Self`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SessionOptions`
 
 
 
@@ -1025,16 +1091,16 @@ The classification needed before interpreting arguments attached to a table name
 - `TableValuedFunction` - A table-valued function whose arguments are expressions, not hints.
 - `Unknown` - No classification is available; the arguments are read as a table hint.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableReferenceKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableReferenceKind`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1123,10 +1189,10 @@ One argument of an `EXECUTE`.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExecArg`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1143,10 +1209,10 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecTarget`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecTarget`
 
 
 
@@ -1164,10 +1230,10 @@ An `EXECUTE`, bound.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExecute`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `statement`
@@ -1231,14 +1297,14 @@ statement is being bound.
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
 - **Default**
   - `fn default() -> BatchVariables`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **VariableScope**
   - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
-- **Clone**
-  - `fn clone(self: &Self) -> BatchVariables`
 
 
 ## Methods of `variables::BatchVariables`
