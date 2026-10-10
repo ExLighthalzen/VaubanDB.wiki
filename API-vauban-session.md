@@ -16,6 +16,7 @@ crates are synchronous and run on the blocking pool.
 | `sink.rs` | `ResultSink` and its TDS implementation |
 | `batch.rs`, `fake_engine.rs` | the program of a batch or of a called level, the `WAITFOR DELAY` fallback |
 | `procedures.rs` | calls: system procedures, `EXEC('…')` and `sp_executesql`, each in a level of its own |
+| `signature.rs` | arguments of a call bound to the parameters a procedure declares |
 | `statements.rs` | span, fragment and line of one statement inside the text it sits in |
 | `cancel.rs` | ATTENTION handling |
 | `disconnect.rs` | connection teardown and ATTENTION cleanup |
@@ -33,11 +34,13 @@ crates are synchronous and run on the blocking pool.
 - [`prepared`](#module-prepared)
 - [`procedures`](#module-procedures)
 - [`rpc`](#module-rpc)
+- [`rpc::ProcParam`](#methods-of-rpcprocparam)
 - [`server`](#module-server)
 - [`server::Engine`](#methods-of-serverengine)
 - [`server::Server`](#methods-of-serverserver)
 - [`set_options`](#module-set_options)
 - [`set_options::SetOptions`](#methods-of-set_optionssetoptions)
+- [`signature`](#module-signature)
 - [`sink`](#module-sink)
 - [`state`](#module-state)
 
@@ -325,12 +328,12 @@ Which of the two descriptions a [`ProcAction::Describe`] asks for.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DescribeKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DescribeKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &DescribeKind) -> bool`
 
 
 
@@ -352,12 +355,12 @@ What the session should do after a system procedure has been resolved.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ProcAction) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ProcAction`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -402,6 +405,11 @@ One bound parameter of dynamic SQL, ready for the session to execute.
 - `value: vauban_types::Value` - Bound value.
 - `output: bool` - True when the declaration or the call marked the parameter `OUTPUT`.
 
+**Methods:**
+
+- `fn declared_type(ty: &DataType, position: u32) -> SqlResult<TypeInfo>` - The type a declared procedure parameter carries, nullable, or the 2715 or 2716 that
+- `fn bound_value(value: &Value, from: &TypeInfo, declared: &TypeInfo) -> SqlResult<Value>` - `value`, an argument of type `from`, converted to the `declared` type of the
+
 **Trait Implementations:**
 
 - **Clone**
@@ -427,12 +435,12 @@ One column of a static procedure result set.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &StaticResultColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> StaticResultColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &StaticResultColumn) -> bool`
 
 
 
@@ -446,6 +454,24 @@ session runs, or `None` when the name is not a system procedure (error 2812).
 `vauban-compat` provides one (`resolve_system_procedure`); the caller that builds the
 [`crate::Engine`] hands it over with [`crate::Engine::with_system_procedures`], which keeps
 `session` free of a dependency on `compat`.
+
+
+## Methods of `rpc::ProcParam`
+
+### `rpc::ProcParam::bound_value`
+
+*Function*
+
+`value`, an argument of type `from`, converted to the `declared` type of the
+parameter it is bound to, the way the parameter receives it in the called text.
+
+## Errors
+
+The refusals [`bound_argument`] lists.
+
+```rust
+fn bound_value(value: &Value, from: &TypeInfo, declared: &TypeInfo) -> SqlResult<Value>
+```
 
 
 ## Module `server`
@@ -684,14 +710,14 @@ before reparsing the following statement (`parse_options`).
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> SetOptions`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SetOptions) -> bool`
 - **Default**
   - `fn default() -> Self`
+- **Clone**
+  - `fn clone(self: &Self) -> SetOptions`
 
 
 
@@ -771,6 +797,157 @@ whose default is `arithabort: false`.
 
 ```rust
 fn to_binder(self: &Self) -> BinderOptions
+```
+
+
+## Module `signature`
+
+### `signature::CallForm`
+
+*Enum*
+
+What kind of call binds its arguments, which decides the errors it raises and their
+order (module documentation).
+
+**Generic Parameters:**
+- 'q
+
+**Variants:**
+- `Procedure` - An `EXECUTE` of a procedure, or its RPC.
+- `ParameterizedQuery(&'q str)` - The values `sp_executesql` binds to its declaration list; the text is the
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &CallForm<'q>) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> CallForm<'q>`
+
+
+
+### `signature::ParamDefault`
+
+*Enum*
+
+The value a parameter takes when the call does not supply it.
+
+**Generic Parameters:**
+- 's
+
+**Variants:**
+- `Required` - No default: the call must supply the parameter.
+- `Null` - `NULL`.
+- `Int(i32)` - An `int`.
+- `Bit(bool)` - A `bit`.
+- `Text(&'s str)` - A character string.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ParamDefault<'s>) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ParamDefault<'s>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `signature::ProcSignature`
+
+*Struct*
+
+The parameters of a procedure, as a call binds its arguments to them.
+
+**Generic Parameters:**
+- 's
+
+**Fields:**
+- `procedure: &'s str` - Name of the procedure, as its errors name it.
+- `params: &'s [SignatureParam<'s>]` - Parameters, in declaration order.
+
+**Traits:** Copy
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ProcSignature<'s>`
+
+
+
+### `signature::SignatureParam`
+
+*Struct*
+
+One parameter of a [`ProcSignature`].
+
+**Generic Parameters:**
+- 's
+
+**Fields:**
+- `name: &'s str` - Name, `@` included, as the bound [`ProcParam`] and the errors carry it.
+- `aliases: &'s [&'s str]` - Other names the parameter answers to.
+- `ty: vauban_types::SqlType` - Declared type; the bound value is converted to it.
+- `default: ParamDefault<'s>` - Value taken when the call does not supply the parameter.
+- `output: bool` - Declared `OUTPUT`.
+- `read_only: bool` - Declared `READONLY`. Binding does not read it; it travels with the signature for the
+
+**Methods:**
+
+- `fn new(name: &'s str, ty: SqlType) -> Self` - A parameter `name` of type `ty`, defaulting to `NULL`, neither `OUTPUT` nor
+- `fn required(self: Self) -> Self` - The same parameter, without default.
+- `fn with_default(self: Self, default: ParamDefault<'s>) -> Self` - The same parameter, with `default`.
+- `fn with_aliases(self: Self, aliases: &'s [&'s str]) -> Self` - The same parameter, also answering to `aliases`.
+- `fn output(self: Self) -> Self` - The same parameter, declared `OUTPUT`.
+- `fn answers_to(self: &Self, name: &str) -> bool` - Whether an argument written `name =` fills this parameter, case aside.
+
+**Traits:** Copy
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> SignatureParam<'s>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `signature::bind_arguments`
+
+*Function*
+
+Binds `args` to the parameters of `signature`, one [`ProcParam`] per parameter in
+declaration order.
+
+A supplied value is converted to the declared type ([`ProcParam::bound_value`]); an
+unsupplied parameter takes its default. The bound parameter is `OUTPUT` when its
+declaration is.
+
+## Errors
+
+The first error of the order the module documentation gives for `form`.
+
+```rust
+fn bind_arguments(signature: &ProcSignature, form: CallForm, args: &[crate::rpc::ProcArg]) -> vauban_errors::SqlResult<Vec<crate::rpc::ProcParam>>
+```
+
+
+
+### `signature::is_unicode_text`
+
+*Function*
+
+Whether a type carries Unicode text: `nchar` or `nvarchar`.
+
+```rust
+fn is_unicode_text(ty: &vauban_types::TypeInfo) -> bool
 ```
 
 
@@ -855,12 +1032,12 @@ spelled another way closes what an `ON` opened (`set_options.rs`,
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IdentityInsertTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 
 
 

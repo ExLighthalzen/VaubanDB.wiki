@@ -290,6 +290,9 @@ How long a writer waits for a row lock before giving up, the value of `SET LOCK_
 different places: the session setting `SET LOCK_TIMEOUT` and the `NOWAIT` table hint.
 What each of them reports is decided by the lock manager.
 
+The default value is [`LockTimeout::Infinite`], the `SET LOCK_TIMEOUT -1` a session starts
+with.
+
 **Variants:**
 - `Infinite` - Wait forever, the default of a session (`SET LOCK_TIMEOUT -1`).
 - `Millis(u32)` - Wait at most this many milliseconds, then fail.
@@ -299,6 +302,8 @@ What each of them reports is decided by the lock manager.
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> LockTimeout`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
@@ -325,14 +330,14 @@ What a writer must do with a row, once the manager has checked it for conflicts.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &WriteDecision) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> WriteDecision`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 ## Module `info`
@@ -351,7 +356,7 @@ One line of the lock table: a lock held, or a request waiting for one, as publis
 - `status: LockStatus` - Held, waiting, or waiting to convert a mode already held.
 - `waiting_ms: u64` - Milliseconds spent in the queue so far; `0` for a lock held.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -381,16 +386,16 @@ The status of one [`LockInfo`].
 
 **Trait Implementations:**
 
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - `GRANT`, `WAIT` or `CONVERT`, upper case.
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LockStatus) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LockStatus`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Display**
-  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - `GRANT`, `WAIT` or `CONVERT`, upper case.
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -416,12 +421,12 @@ that a later field does not break a caller that builds none.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TxnInfo) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TxnInfo`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TxnInfo) -> bool`
 
 
 
@@ -444,14 +449,14 @@ sees the transaction either open or gone (`tests/txn_basic.rs`,
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TxnState) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TxnState`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 ## Module `isolation`
@@ -467,7 +472,8 @@ The type lives in `txn` and not in `binder`: `vauban-txn` does not depend on
 table reference into this structure. Nothing here parses a hint or names one in SQL.
 
 [`LockIntent::default`] carries no hint: `level` is `None`, so the level of the
-transaction decides, and the seven flags are `false`. The fields are public and the
+transaction decides, the seven flags are `false` and `timeout` is
+[`LockTimeout::Infinite`]. The fields are public and the
 structure is built by its literal, so a caller that sets one field writes
 `LockIntent { updlock: true, ..LockIntent::default() }`.
 
@@ -480,8 +486,9 @@ structure is built by its literal, so a caller that sets one field writes
 - `nowait: bool` - `NOWAIT`: do not wait for a lock ([`LockTimeout::NoWait`]), which `deadlock.rs`
 - `tablock: bool` - `TABLOCK`: carried here without effect.
 - `tablockx: bool` - `TABLOCKX`: carried here without effect.
+- `timeout: crate::LockTimeout` - How long a lock of this statement waits when `NOWAIT` is not asked for: the
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -512,14 +519,14 @@ What the caller may do with the row it asked to read.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ReadAccess) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ReadAccess`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 ## Module `lock`
@@ -573,16 +580,20 @@ documentation above).
 
 **Methods:**
 
+- `fn short_name(self: Self) -> &'static str` - The short name of the mode: `S`, `X`, `U`, `IS`, `IX`, `Sch-S`, `Sch-M`, with the
 - `fn covers(self: Self, other: LockMode) -> bool` - `true` when holding `self` already gives what `other` asks for.
 - `fn is_data(self: Self) -> bool` - `true` when this mode is one of `IS`, `S`, `U`, `IX`, `X`.
 - `fn join(self: Self, other: LockMode) -> LockMode` - The weakest mode that covers both, inside one family.
 - `fn compatible_with(self: Self, held: LockMode) -> bool` - `true` when a transaction may hold `self` while **another** transaction holds
-- `fn short_name(self: Self) -> &'static str` - The short name of the mode: `S`, `X`, `U`, `IS`, `IX`, `Sch-S`, `Sch-M`, with the
 
 **Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Ord**
+  - `fn cmp(self: &Self, other: &LockMode) -> $crate::cmp::Ordering`
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &LockMode) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LockMode) -> bool`
 - **Clone**
@@ -593,10 +604,6 @@ documentation above).
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Ord**
-  - `fn cmp(self: &Self, other: &LockMode) -> $crate::cmp::Ordering`
-- **PartialOrd**
-  - `fn partial_cmp(self: &Self, other: &LockMode) -> $crate::option::Option<$crate::cmp::Ordering>`
 
 
 
@@ -616,14 +623,14 @@ How a [`LockManager::try_acquire`] ended.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LockOutcome) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LockOutcome`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -649,10 +656,6 @@ lock a row lock implies on its table is not derived here.
 
 **Trait Implementations:**
 
-- **Ord**
-  - `fn cmp(self: &Self, other: &LockResource) -> $crate::cmp::Ordering`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialOrd**
   - `fn partial_cmp(self: &Self, other: &LockResource) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
@@ -661,6 +664,10 @@ lock a row lock implies on its table is not derived here.
   - `fn clone(self: &Self) -> LockResource`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Ord**
+  - `fn cmp(self: &Self, other: &LockResource) -> $crate::cmp::Ordering`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -844,6 +851,9 @@ lock manager (shared locks held or released, 1222, 1205).
 
 **Methods:**
 
+- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
+- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
+- `fn active_locks(self: &Self) -> Vec<LockInfo>` - The locks held and the requests waiting, resource by resource in the order of
 - `fn set_versioning_options(self: &Self, db: DbId, opts: VersioningOptions)` - Replaces the options of `db`, the call the executor makes after
 - `fn versioning_options(self: &Self, db: DbId) -> VersioningOptions` - The options of `db`: what was last pushed, both off otherwise
 - `fn begin_in(self: &Self, db: DbId, isolation: IsolationLevel) -> SqlResult<TxnHandle>` - Opens a transaction on `db` at `isolation` and returns its handle.
@@ -871,9 +881,6 @@ lock manager (shared locks held or released, 1222, 1205).
 - `fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>` - Takes the table lock the hints ask for before one instruction walks the rows of
 - `fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Gives back a table lock that was to end with the instruction.
 - `fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>` - When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
-- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
-- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
-- `fn active_locks(self: &Self) -> Vec<LockInfo>` - The locks held and the requests waiting, resource by resource in the order of
 
 
 ## Methods of `manager::TransactionManager`
@@ -1694,14 +1701,14 @@ Which engine serves a read: the shared lock of `isolation.rs`, or a snapshot.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &VersioningMode) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> VersioningMode`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1754,7 +1761,7 @@ What granularity one instruction uses on one table.
 - `TableShared` - An `S` on the table was taken; row shared locks can be skipped.
 - `TableExclusive` - An `X` on the table was taken; another transaction's [`TransactionManager::read_lock`]
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 

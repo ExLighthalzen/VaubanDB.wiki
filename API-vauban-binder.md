@@ -65,6 +65,7 @@ the AST, which the parser made iterative. What is bounded here is the descent of
 - [`context`](#module-context)
 - [`context::BindContext`](#methods-of-contextbindcontext)
 - [`context::SessionOptions`](#methods-of-contextsessionoptions)
+- [`datatype`](#module-datatype)
 - [`execute`](#module-execute)
 - [`statement`](#module-statement)
 - [`variables`](#module-variables)
@@ -1082,6 +1083,28 @@ Names the table whose identity column may take an explicit value.
 
 ```rust
 fn with_identity_insert(self: Self, database: &str, schema: &str, name: &str) -> Self
+```
+
+
+## Module `datatype`
+
+### `datatype::resolve_declared_type`
+
+*Function*
+
+Resolves the declared type of a parameter or variable into the type it carries, nullable.
+
+This is [`resolve_data_type`] for callers outside the binder that read a declaration
+list themselves, such as the `@params` of `sp_executesql` and `sp_prepare`. It applies
+the declaration defaults (`varchar` is `varchar(1)`, `decimal` is `decimal(18, 0)`,
+`datetime2` keeps its written scale) and answers 2715 for an unknown name, 2716 for
+`int(10)` (`declared_type_is_the_resolved_type_nullable`). `position` is the 1-based
+rank of the declaration in its list, the `#<n>` of those two messages.
+
+A declared parameter or variable accepts `NULL`, hence the nullable [`TypeInfo`].
+
+```rust
+fn resolve_declared_type(ty: &vauban_parser::DataType, position: u32) -> vauban_errors::SqlResult<vauban_types::TypeInfo>
 ```
 
 

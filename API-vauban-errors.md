@@ -70,6 +70,7 @@ state 1, while 8134 stops its statement and 245 stops the batch
 - `phase: ErrorPhase` - When the error is raised. The session does not read it yet: it describes the
 - `dooms_transaction: bool` - Whether the error, caught by `TRY…CATCH` inside a transaction, leaves that
 - `xact_abort_widens: bool` - Whether `SET XACT_ABORT ON` widens the error to the batch, the callers included,
+- `rolls_back_transaction: bool` - Whether the error rolls the open transaction back by itself, `SET XACT_ABORT OFF`
 
 **Methods:**
 
@@ -264,7 +265,8 @@ field carries [`severity`](Self::severity).
 - `severity: u8` - Severity, `0..=10`. Anything above `10` is an error and must be a
 - `state: u8` - State, `1..=255`.
 - `message: String` - Final message text, in English, with all arguments already substituted.
-- `line: u32` - Line in the batch that produced the message, 1-based; `0` when unknown.
+- `line: u32` - Line that produced the message, 1-based; `0` when unknown. Inside a procedure, the
+- `procedure: Option<String>` - Name of the procedure that sent the message, `None` outside a procedure, including
 
 **Methods:**
 
@@ -274,12 +276,12 @@ field carries [`severity`](Self::severity).
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &InfoMessage) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> InfoMessage`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &InfoMessage) -> bool`
 
 
 ## Module `internal`
@@ -302,14 +304,14 @@ Not `Clone` nor `PartialEq`: [`std::io::Error`] supports neither.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **From**
   - `fn from(source: std::io::Error) -> Self`
 - **Display**
   - `fn fmt(self: &Self, __formatter: & mut ::core::fmt::Formatter) -> ::core::fmt::Result`
 - **Error**
   - `fn source(self: &Self) -> ::core::option::Option<&dyn ::thiserror::__private20::Error>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `sql_error`
@@ -556,14 +558,14 @@ their tests.
 
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
+- **From**
+  - `fn from(err: InternalError) -> Self`
 - **Clone**
   - `fn clone(self: &Self) -> SqlError`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SqlError) -> bool`
-- **From**
-  - `fn from(err: InternalError) -> Self`
 
 
 
