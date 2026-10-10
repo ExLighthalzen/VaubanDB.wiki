@@ -117,14 +117,14 @@ Meant for a caller that has no catalogue yet, and the one the tests of
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> NoIndexes`
 - **PlanCatalog**
   - `fn indexes_of(self: &Self, _table: TableId) -> Vec<(IndexId, IndexShape)>` - Answers the empty vector for any table.
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> NoIndexes`
+- **Clone**
+  - `fn clone(self: &Self) -> NoIndexes`
 
 
 
@@ -427,6 +427,7 @@ evaluated outside a plan has no operator to hang one on.
 - `Print(vauban_binder::BoundExpr)` - `PRINT e`.
 - `Transaction(vauban_binder::TxnStatement)` - `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVE TRANSACTION`.
 - `Execute(vauban_binder::BoundExecute)` - `EXECUTE`, carried across from the bound statement.
+- `SetOption(Box<vauban_binder::SetOptionStatement>)` - `SET <option>`, carried across from the bound statement: there is nothing to plan,
 - `Deferred(Box<vauban_binder::DeferredStatement>)` - A statement of a branch or of a loop body left unbound, carried across from the
 
 **Trait Implementations:**

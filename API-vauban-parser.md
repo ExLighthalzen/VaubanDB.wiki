@@ -2269,12 +2269,12 @@ A parsed batch: the statements of one client request, in order.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> CursorAction`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &CursorAction) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> CursorAction`
 
 
 
@@ -2402,14 +2402,14 @@ One argument of an `EXECUTE`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ExecuteArg`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ExecuteArg) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ExecuteArg`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ExecuteArg) -> bool`
 
 
 
@@ -2430,14 +2430,14 @@ One argument of an `EXECUTE`.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ExecuteStatement`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ExecuteStatement) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -2456,14 +2456,14 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ExecuteTarget`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ExecuteTarget) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -2482,14 +2482,14 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &GrantAction) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> GrantAction`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -2510,14 +2510,14 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> GrantStatement`
 - **PartialEq**
   - `fn eq(self: &Self, other: &GrantStatement) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -2621,14 +2621,14 @@ Where the rows of an `INSERT` come from.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> RaiseErrorStatement`
 - **PartialEq**
   - `fn eq(self: &Self, other: &RaiseErrorStatement) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -2641,20 +2641,21 @@ Where the rows of an `INSERT` come from.
 
 **Fields:**
 - `options: Vec<(String, SetOptionValue)>` - The options set by this statement, each with its value.
+- `table: Option<crate::ast::expr::ObjectName>` - The table of `SET IDENTITY_INSERT <table> {ON|OFF}`, as parsed, its delimiters
 - `span: crate::span::Span` - Position of the whole statement.
 
 **Traits:** Eq
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> SetOptionStatement`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SetOptionStatement) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -2857,14 +2858,14 @@ into the variant, which keeps the enumeration small.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &WaitforKind) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> WaitforKind`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -2883,14 +2884,14 @@ into the variant, which keeps the enumeration small.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> WaitforStatement`
 - **PartialEq**
   - `fn eq(self: &Self, other: &WaitforStatement) -> bool`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `parser`
@@ -2908,14 +2909,14 @@ The session settings that change how a batch is parsed.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ParseOptions`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ParseOptions) -> bool`
 - **Default**
   - `fn default() -> Self`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -2964,12 +2965,12 @@ One parameter declared in the `@params` string of `sp_executesql`.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ParameterDeclaration`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ParameterDeclaration) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -3039,12 +3040,12 @@ Consequence: neither `Span` nor any AST node derives `Hash`, because
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> Span`
 - **PartialEq**
   - `fn eq(self: &Self, _other: &Self) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Methods of `span::Span`

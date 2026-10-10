@@ -85,10 +85,10 @@ One aggregate computed by a [`LogicalPlan::Aggregate`]..
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> AggregateCall`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -104,10 +104,10 @@ One `WHEN … THEN …` arm of a bound `CASE`.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundCaseArm`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -190,10 +190,10 @@ conversion is materialised as a [`BoundExprKind::Convert`] node.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExprKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -212,10 +212,10 @@ for a column SQL Server leaves unnamed (`SELECT 1`).
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundProjection`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -250,6 +250,7 @@ compilation of the consumers of the workspace.
 - `Print(BoundExpr)` - `PRINT e`..
 - `Execute(crate::execute::BoundExecute)` - `EXECUTE`: a procedure call or a text, with its arguments.
 - `Transaction(TxnStatement)` - `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVE TRANSACTION`..
+- `SetOption(Box<vauban_parser::SetOptionStatement>)` - `SET <option>`, `SET NOCOUNT ON` for instance, as the parser built it.
 - `Deferred(Box<DeferredStatement>)` - A statement of a branch or of a loop body that names a table the catalogue does not
 
 **Trait Implementations:**
@@ -325,10 +326,10 @@ have the name and the type to print without a catalogue.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnBinding`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -354,14 +355,14 @@ The AST keeps the form the user wrote, the bound plan keeps the meaning: `!<` be
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &CompareOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> CompareOp`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -415,10 +416,10 @@ variables in scope, and reads the rest here.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> DeferredStatement`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> DeferredStatement`
 
 
 
@@ -458,10 +459,10 @@ second, a `Values` of one empty row for the third.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> InsertPlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -558,14 +559,14 @@ A logical connective. `NOT` is [`BoundExprKind::Not`], not an operator here.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LogicalOp) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LogicalOp`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -676,14 +677,14 @@ Which set operator a [`LogicalPlan::SetOp`] applies..
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SetOpKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SetOpKind`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -729,14 +730,14 @@ first is not `NULL`) therefore shifts nothing for the subqueries evaluated after
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SubqueryId) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SubqueryId`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -757,10 +758,10 @@ The name of a transaction is kept as written and unquoted; SQL Server takes it o
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> TxnStatement`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -777,10 +778,10 @@ An `UPDATE`, bound.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> UpdatePlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Methods of `bound::BoundExpr`
@@ -871,11 +872,20 @@ production, [`BindContext::scalar`] in the tests) and lives as long as the bindi
 
 The view of the catalogue the binder needs.
 
-Each method has a default that answers as an empty catalogue would — `None`, and
-`Unknown` for the classification — so that a caller which knows one thing (the fake views
-of the tests) implements that one thing. `catalog_view.rs` implements the
-trait for a [`CatalogSnapshot`](vauban_catalog::CatalogSnapshot), which is what `session`
-hands over in production.
+No method has a default body: an implementation answers each question itself, so a
+question the production implementation leaves out does not compile instead of
+answering as an empty catalogue would. `catalog_view.rs` implements the trait for a
+[`CatalogSnapshot`](vauban_catalog::CatalogSnapshot), which is what `session` hands over
+in production, and `tests/catalog_view.rs` asks each method of it over a catalogue built
+by [`Catalog::bootstrap`](vauban_catalog::Catalog::bootstrap).
+
+What the catalogue checks itself when a statement runs is not asked here: the objects
+that still depend on a column an `ALTER TABLE … DROP COLUMN` removes (5074), and the
+name an `ADD CONSTRAINT` takes (2714 state 5), are refused by
+[`Catalog::alter_table`](vauban_catalog::Catalog::alter_table); the index a constraint
+is used for (3723) by [`Catalog::drop_index`](vauban_catalog::Catalog::drop_index); the
+table a `FOREIGN KEY` of another table references (4712) by the execution of
+`TRUNCATE TABLE`.
 
 **Methods:**
 
@@ -883,17 +893,9 @@ hands over in production.
 - `view_definition`: The T-SQL text of the view of identifier `object`, `None` when `object` is not a
 - `identity_column`: The `IDENTITY` column of the table of identifier `object`, `None` for a table
 - `computed_columns`: The computed columns of the table of identifier `object`, empty when it declares
-- `is_referenced_by_foreign_key`: Whether another table holds a `FOREIGN KEY` that references `object`.
-- `index_on_column`: Name of a non-key index on `column` of `table`, when the catalogue knows one
-- `constraint_names_on_table`: Names of constraints on `table` (`alter.rs`).
-- `object_name_taken`: Whether an object named `name` already exists in the current database (`alter.rs`).
-- `primary_key_columns`: Key columns of the `PRIMARY KEY` of `table`, when one is declared (`alter.rs`).
-- `primary_key_constraint_name`: Name of the `PRIMARY KEY` constraint on `table`, when one is declared (`alter.rs`).
-- `foreign_key_constraint_on_column`: Whether the named `FOREIGN KEY` on `table` references `column` (`alter.rs`).
-- `unique_constraint_on_column`: Whether the named `UNIQUE` constraint on `table` includes `column` (`alter.rs`).
-- `unique_key_on`: Whether `table` declares a `UNIQUE` key exactly on `columns`, in order (`alter.rs`).
-- `check_constraint_mentions_column`: Whether the named `CHECK` on `table` mentions `column` (`alter.rs`).
-- `default_constraint_on_column`: Whether the named `DEFAULT` on `table` applies to `column` (`alter.rs`).
+- `constraint_names_on_table`: Names of the constraints on `table` (`alter.rs`, 3728 on `DROP CONSTRAINT`).
+- `primary_key_columns`: Key columns of the `PRIMARY KEY` of `table`, when one is declared (`alter.rs`, the
+- `unique_key_on`: Whether `table` carries a unique index exactly on `columns`, in order (`alter.rs`,
 - `classify_table_reference`: Classifies the written name in the current database and default schema.
 
 
@@ -910,18 +912,18 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> NoVariables`
+- **VariableScope**
+  - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &NoVariables) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> NoVariables`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **VariableScope**
-  - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> NoVariables`
 
 
 
@@ -960,14 +962,14 @@ What a resolved name turned out to be.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTableKind`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -998,8 +1000,6 @@ value.
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> Self`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SessionOptions) -> bool`
 - **Clone**
@@ -1008,6 +1008,8 @@ value.
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> Self`
 
 
 
@@ -1022,7 +1024,7 @@ The classification needed before interpreting arguments attached to a table name
 - `TableValuedFunction` - A table-valued function whose arguments are expressions, not hints.
 - `Unknown` - No classification is available; the arguments are read as a table hint.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -1118,10 +1120,10 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExecTarget`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 

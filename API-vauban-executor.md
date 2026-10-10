@@ -216,12 +216,12 @@ and a context built without a token carries it.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> CancelToken`
 - **Clone**
   - `fn clone(self: &Self) -> CancelToken`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -561,12 +561,12 @@ A call an `EXECUTE` of the program asks for, its arguments evaluated.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Call) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Call`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Call) -> bool`
 
 
 
@@ -689,16 +689,16 @@ Where a statement of a program sits in the body a [`Host`] runs.
 - `root: usize` - The position, in the body, of the statement written at its top level that holds
 - `nested: bool` - The statement is held by that root (a branch, a loop body, a block, or a statement
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Site) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Site`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Site) -> bool`
 
 
 ## Methods of `interp::Program`
@@ -1103,12 +1103,12 @@ One argument of an `EXECUTE`, evaluated and ready for the session.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EvaluatedExecArg`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
 
 
 
@@ -1275,12 +1275,12 @@ One column of a result set, as the receiver of the results sees it.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ResultColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResultColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ResultColumn) -> bool`
 
 
 
