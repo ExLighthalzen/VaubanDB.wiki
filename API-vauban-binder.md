@@ -209,6 +209,13 @@ One object expression of [`TargetExpressions`], bound.
 - `constraint: Option<String>` - The name of the constraint, which message 547 prints for a `CHECK`; `None` for a
 - `expr: BoundExpr` - The expression, a predicate for a `CHECK`.
 
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> BoundObjectExpression`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
 
 
 ### `bound::BoundProjection`
@@ -226,10 +233,10 @@ for a column SQL Server leaves unnamed (`SELECT 1`).
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundProjection`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundProjection`
 
 
 
@@ -369,14 +376,14 @@ The AST keeps the form the user wrote, the bound plan keeps the meaning: `!<` be
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> CompareOp`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &CompareOp) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> CompareOp`
 
 
 
@@ -404,10 +411,10 @@ with the others, is decided where the statement runs.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> DdlStatement`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> DdlStatement`
 
 
 
@@ -449,10 +456,10 @@ A `DELETE`, bound.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> DeletePlan`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -499,7 +506,7 @@ into another shape without the plan saying `Right`.
 - `Full` - Keeps the unpaired rows of both inputs too, padded with `NULL` on the other side.
 - `Cross` - Pairs each row of the left input with each row of the right: `CROSS JOIN`, and the
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -547,16 +554,16 @@ reads the words into this struct and raises 1047 and 1065.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> LockHints`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &LockHints) -> bool`
 - **Default**
   - `fn default() -> LockHints`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LockHints) -> bool`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Clone**
+  - `fn clone(self: &Self) -> LockHints`
 
 
 
@@ -774,6 +781,15 @@ towards the column is the one an explicit value goes through.
 - `computed: Vec<BoundObjectExpression>` - One entry per computed column, in the order of the columns.
 - `checks: Vec<BoundObjectExpression>` - One entry per `CHECK` constraint, each a predicate, in the order the table declares
 
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> TargetExpressions`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> TargetExpressions`
+
 
 
 ### `bound::TxnStatement`
@@ -793,10 +809,10 @@ The name of a transaction is kept as written and unquoted; SQL Server takes it o
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> TxnStatement`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -908,10 +924,11 @@ production, [`BindContext::scalar`] in the tests) and lives as long as the bindi
 
 The view of the catalogue the binder needs.
 
-One method has a default body, [`CatalogView::object_expressions`], which answers as a
-table without object expressions; each other method is answered by the implementation
-itself, so a question the production implementation leaves out does not compile instead
-of answering as an empty catalogue would. `catalog_view.rs` implements the trait for a
+Two methods have a default body: [`CatalogView::object_expressions`], which answers as a
+table without object expressions, and [`CatalogView::is_internal_table`], which answers
+`false`; each other method is answered by the implementation itself, so a question the
+production implementation leaves out does not compile instead of answering as an empty
+catalogue would. `catalog_view.rs` implements the trait for a
 [`CatalogSnapshot`](vauban_catalog::CatalogSnapshot), which is what `session` hands over
 in production, and `tests/catalog_view.rs` asks each method of it over a catalogue built
 by [`Catalog::bootstrap`](vauban_catalog::Catalog::bootstrap).
@@ -934,6 +951,7 @@ table a `FOREIGN KEY` of another table references (4712) by the execution of
 - `primary_key_columns`: Key columns of the `PRIMARY KEY` of `table`, when one is declared (`alter.rs`, the
 - `unique_key_on`: Whether `table` carries a unique index exactly on `columns`, in order (`alter.rs`,
 - `object_expressions`: The stored texts of the `DEFAULT`, computed column and `CHECK` expressions of the
+- `is_internal_table`: Whether the table of storage identifier `table` is an internal table of the catalogue,
 - `classify_table_reference`: Classifies the written name in the current database and default schema.
 
 
@@ -963,6 +981,10 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &NoVariables) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> NoVariables`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
@@ -971,10 +993,6 @@ A scope with no variable at all: a client's `SELECT 1`, and the tests.
   - `fn default() -> NoVariables`
 - **VariableScope**
   - `fn type_of(self: &Self, _name: &str) -> Option<TypeInfo>`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &NoVariables) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> NoVariables`
 
 
 
@@ -1029,14 +1047,14 @@ What a resolved name turned out to be.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ResolvedTableKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResolvedTableKind`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1067,16 +1085,16 @@ value.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SessionOptions`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> Self`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionOptions) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SessionOptions`
 
 
 
@@ -1095,12 +1113,12 @@ The classification needed before interpreting arguments attached to a table name
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableReferenceKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableReferenceKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1189,10 +1207,10 @@ One argument of an `EXECUTE`.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecArg`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecArg`
 
 
 
@@ -1209,10 +1227,10 @@ What an `EXECUTE` runs.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundExecTarget`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1230,10 +1248,10 @@ An `EXECUTE`, bound.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BoundExecute`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BoundExecute`
 
 
 ## Module `statement`
@@ -1297,14 +1315,14 @@ statement is being bound.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BatchVariables`
 - **Default**
   - `fn default() -> BatchVariables`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **VariableScope**
   - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
 
 
 ## Methods of `variables::BatchVariables`

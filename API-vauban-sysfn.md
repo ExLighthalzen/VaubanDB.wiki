@@ -165,6 +165,7 @@ are read-only: a function never mutates the session through this trait.
 - `current_database`: Name of the current database (`DB_NAME()`).
 - `server_name`: Name of the server instance (`@@SERVERNAME`, `SERVERPROPERTY('ServerName')`).
 - `object_id`: Resolves an object name to its `object_id` through the catalogue (`OBJECT_ID`),
+- `object_id_when_stable`: What `OBJECT_ID` answers for `name`: [`EvalContext::object_id`] once the context has
 - `object_name`: Resolves an `object_id` to its name through the catalogue (`OBJECT_NAME`),
 - `variable`: Value of a session variable such as `@@ERROR` or `@@TRANCOUNT`, `None` when the
 - `xact_state`: Transaction state of the session (`XACT_STATE()`), a `smallint`.
@@ -377,10 +378,10 @@ can live in `static` items. The registry hands out `&'static FunctionDef`.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> FunctionDef`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -398,14 +399,14 @@ Whether a function computes one value per row or one value per group.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &FunctionKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> FunctionKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 

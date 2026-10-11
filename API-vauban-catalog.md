@@ -61,8 +61,7 @@ in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be p
 
 **Methods:**
 
-- `fn bump_identity_after_explicit(self: &Self, txn: &TxnHandle, table: ObjectId, explicit: i64) -> SqlResult<()>` - Raises the identity counter after an explicit value was written under
-- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
+- `fn alter_table_filling(self: &Self, txn: &TxnHandle, table: ObjectId, change: &AlterTable, fill: & mut dyn FnMut) -> SqlResult<TableMeta>` - [`Catalog::alter_table`], with the value each existing row takes in a `NOT NULL`
 - `fn bootstrap(storage: Arc<dyn Storage>, txn: Arc<TransactionManager>) -> Result<Self, InternalError>` - Opens the catalogue of `storage`, creating the system databases, their schemas and
 - `fn snapshot(self: &Self, txn: &TxnHandle) -> CatalogSnapshot` - The catalogue as `txn` sees it: the rows its snapshot makes visible.
 - `fn create_database(self: &Self, txn: &TxnHandle, name: &str, collation: Option<Collation>) -> SqlResult<DbId>` - Creates a database named `name`, with `collation` or the collation of the instance.
@@ -78,6 +77,8 @@ in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be p
 - `fn referencing_foreign_keys(self: &Self, table: ObjectId) -> SqlResult<Vec<ReferencingForeignKey>>` - The foreign keys that point at `table`, by increasing child [`ObjectId`].
 - `fn constraints_of(self: &Self, table: ObjectId) -> SqlResult<Vec<ObjectMeta>>` - The constraint objects of `table` — its `FOREIGN KEY`, `CHECK` and `DEFAULT` — by
 - `fn resolve_constraint(self: &Self, database: DbId, schema: &str, name: &str) -> SqlResult<Option<ObjectMeta>>` - The constraint of the database `database` written `schema.name`, `None` when the name
+- `fn bump_identity_after_explicit(self: &Self, txn: &TxnHandle, table: ObjectId, explicit: i64) -> SqlResult<()>` - Raises the identity counter after an explicit value was written under
+- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
 
 
 ## Methods of `catalog::Catalog`
@@ -396,12 +397,12 @@ columns of the table.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SortedColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SortedColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SortedColumn) -> bool`
 
 
 
@@ -420,12 +421,12 @@ The table [`Catalog::create_table`](crate::Catalog::create_table) is asked to cr
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableDef) -> bool`
 
 
 ## Module `ids`
@@ -446,10 +447,6 @@ the row, which is why [`ColumnMeta`](crate::ColumnMeta) carries `ordinal` as wel
 
 **Trait Implementations:**
 
-- **Ord**
-  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
-- **PartialOrd**
-  - `fn partial_cmp(self: &Self, other: &ColumnId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnId) -> bool`
 - **Clone**
@@ -460,6 +457,10 @@ the row, which is why [`ColumnMeta`](crate::ColumnMeta) carries `ordinal` as wel
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ColumnId(7)` gives `7`).
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &ColumnId) -> $crate::option::Option<$crate::cmp::Ordering>`
 
 
 
@@ -477,7 +478,7 @@ in this crate assigns one yet.
 
 **Tuple Struct**: `(i32)`
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -696,7 +697,7 @@ Procedures, functions and triggers are not stored yet.
 - `Constraint` - A constraint: `PK`, `UQ`, `F`, `C` or `D` in `sys.objects`.
 - `Index` - An index. Not a row of `sys.objects` in SQL Server; the catalogue gives it an
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -801,7 +802,7 @@ represents them and does not produce them.
 - `fn desc(self: Self) -> &'static str` - The text `sys.databases.snapshot_isolation_state_desc` carries for this state.
 - `fn from_state(state: u8) -> Option<Self>` - The state a stored `snapshot_isolation_state` names, `None` for a number outside the
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
@@ -882,6 +883,7 @@ slice (unit test `an_empty_snapshot_resolves_nothing`).
 - `fn take_resolved_tables(self: &Self, with_foreign_keys: bool) -> Vec<TableId>` - The storage tables the name resolutions made through this snapshot reached since the
 - `fn table(self: &Self, id: ObjectId) -> Option<&crate::meta::TableMeta>` - The table of identifier `id`, `None` when `id` is not a table of this snapshot.
 - `fn table_by_storage(self: &Self, storage_id: vauban_storage::TableId) -> Option<&TableMeta>` - The table whose storage identifier is `storage_id`, `None` when no table of this
+- `fn is_internal_table(self: &Self, storage_id: TableId) -> bool` - Whether the table whose storage identifier is `storage_id` is one of the internal
 - `fn view_definition(self: &Self, id: ObjectId) -> Option<&str>` - The T-SQL text of the view of identifier `id`, `None` when `id` is not a view.
 - `fn indexes_of(self: &Self, table: ObjectId) -> &[IndexMeta]` - The indexes of the table of identifier `table`, by increasing
 - `fn object_name(self: &Self, id: ObjectId) -> Option<QualifiedName>` - The three-part name of the object of identifier `id`, `None` when `id` names nothing.
@@ -890,10 +892,10 @@ slice (unit test `an_empty_snapshot_resolves_nothing`).
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> CatalogSnapshot`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> CatalogSnapshot`
 
 
 ## Methods of `snapshot::CatalogSnapshot`

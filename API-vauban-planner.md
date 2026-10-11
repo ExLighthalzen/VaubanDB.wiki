@@ -308,6 +308,7 @@ An `INSERT`, planned. Not produced yet.
 - `columns: Vec<vauban_binder::ColumnBinding>` - The target columns, in the order the rows of `source` fill them.
 - `source: PhysicalPlan` - The rows to insert.
 - `spool: bool` - True when the rows must be read entirely before the first one is written: the
+- `target: vauban_binder::TargetExpressions` - The `DEFAULT` of each column `columns` leaves out, the computed columns and the
 
 **Trait Implementations:**
 
@@ -481,6 +482,7 @@ An `UPDATE`, planned. Not produced yet.
 - `input: PhysicalPlan` - The rows to update, and how they are reached.
 - `assignments: Vec<(vauban_binder::ColumnBinding, vauban_binder::BoundExpr)>` - One `SET c = e` per entry, in the order they were written.
 - `spool: bool` - True when the rows must be read entirely before the first one is written.
+- `target: vauban_binder::TargetExpressions` - The computed columns and the `CHECK` constraints of the table, bound once for the
 
 **Trait Implementations:**
 
@@ -666,14 +668,14 @@ let _ = ctx.catalog.indexes_of(TableId(1));
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> FakeCatalog`
 - **Clone**
   - `fn clone(self: &Self) -> FakeCatalog`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PlanCatalog**
   - `fn indexes_of(self: &Self, table: TableId) -> Vec<(IndexId, IndexShape)>` - The indexes declared by [`FakeCatalog::with_index`] on `table`, in declaration
-- **Default**
-  - `fn default() -> FakeCatalog`
 
 
 ## Methods of `testing::FakeCatalog`

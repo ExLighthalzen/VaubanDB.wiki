@@ -181,7 +181,9 @@ whole number of pages. A directory that holds a non-empty `data` or `wal` withou
 complete it.
 
 The journal is opened by [`wal::Wal::open`], which scans its records and truncates a
-tail an unfinished append left behind.
+tail an unfinished append left behind. A `data` that holds more pages than the
+`next_page_id` of `vauban.ctl` has those pages counted as handed out
+([`alloc::count_the_pages_of_data`]), before the catalogue is read.
 
 ## Recovery
 
@@ -231,6 +233,12 @@ Identifier of a database, unique within the instance, assigned by
 
 **Trait Implementations:**
 
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name.
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &DbId) -> $crate::option::Option<$crate::cmp::Ordering>`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DbId) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DbId`
 - **Debug**
@@ -239,12 +247,6 @@ Identifier of a database, unique within the instance, assigned by
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Ord**
   - `fn cmp(self: &Self, other: &DbId) -> $crate::cmp::Ordering`
-- **Display**
-  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name.
-- **PartialOrd**
-  - `fn partial_cmp(self: &Self, other: &DbId) -> $crate::option::Option<$crate::cmp::Ordering>`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &DbId) -> bool`
 
 
 
@@ -261,12 +263,6 @@ assigned by [`Storage::create_index`](crate::Storage::create_index).
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexId) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> IndexId`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name.
 - **Hash**
@@ -275,6 +271,12 @@ assigned by [`Storage::create_index`](crate::Storage::create_index).
   - `fn cmp(self: &Self, other: &IndexId) -> $crate::cmp::Ordering`
 - **PartialOrd**
   - `fn partial_cmp(self: &Self, other: &IndexId) -> $crate::option::Option<$crate::cmp::Ordering>`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexId) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> IndexId`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -291,12 +293,6 @@ a vacuum, and stable for the whole life of the row in every implementation.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &RowId) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> RowId`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name.
 - **Hash**
@@ -305,6 +301,12 @@ a vacuum, and stable for the whole life of the row in every implementation.
   - `fn cmp(self: &Self, other: &RowId) -> $crate::cmp::Ordering`
 - **PartialOrd**
   - `fn partial_cmp(self: &Self, other: &RowId) -> $crate::option::Option<$crate::cmp::Ordering>`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &RowId) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> RowId`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -322,12 +324,6 @@ and meaningful only for that transaction.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SavepointId) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> SavepointId`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name.
 - **Hash**
@@ -336,6 +332,12 @@ and meaningful only for that transaction.
   - `fn cmp(self: &Self, other: &SavepointId) -> $crate::cmp::Ordering`
 - **PartialOrd**
   - `fn partial_cmp(self: &Self, other: &SavepointId) -> $crate::option::Option<$crate::cmp::Ordering>`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SavepointId) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SavepointId`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -353,6 +355,8 @@ assigned by [`Storage::create_table`](crate::Storage::create_table). This is why
 
 **Trait Implementations:**
 
+- **PartialOrd**
+  - `fn partial_cmp(self: &Self, other: &TableId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableId) -> bool`
 - **Clone**
@@ -365,8 +369,6 @@ assigned by [`Storage::create_table`](crate::Storage::create_table). This is why
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Ord**
   - `fn cmp(self: &Self, other: &TableId) -> $crate::cmp::Ordering`
-- **PartialOrd**
-  - `fn partial_cmp(self: &Self, other: &TableId) -> $crate::option::Option<$crate::cmp::Ordering>`
 
 
 
@@ -379,7 +381,7 @@ time. The storage layer never creates one.
 
 **Tuple Struct**: `(u64)`
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -415,12 +417,12 @@ Direction of a [`crate::Storage::seek`] relative to the index order.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Direction) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Direction`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -447,12 +449,12 @@ of its column, is a caller bug (`InternalError::Bug`). Not `Eq`: [`Value`] is no
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &KeyRange) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> KeyRange`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &KeyRange) -> bool`
 
 
 ## Module `memory`
@@ -503,6 +505,10 @@ the finished ones below its horizon. Any other transaction is reported as `Commi
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> MemoryStorage`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Storage**
   - `fn create_database(self: &Self, name: &str) -> SqlResult<DbId>`
   - `fn drop_database(self: &Self, db: DbId) -> SqlResult<()>`
@@ -527,10 +533,6 @@ the finished ones below its horizon. Any other transaction is reported as `Commi
   - `fn checkpoint(self: &Self) -> SqlResult<()>`
   - `fn vacuum(self: &Self, horizon: TxnId) -> SqlResult<()>`
   - `fn committed_txn_high_water(self: &Self) -> u64`
-- **Default**
-  - `fn default() -> MemoryStorage`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `row`
@@ -550,12 +552,12 @@ is not.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Row) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Row`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Row) -> bool`
 
 
 
@@ -589,12 +591,12 @@ Shape of an index on one table.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexShape) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexShape`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexShape) -> bool`
 
 
 
@@ -612,12 +614,12 @@ One column of a key (clustered key or index key) and its sort direction.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &KeyColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> KeyColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &KeyColumn) -> bool`
 
 
 
@@ -645,12 +647,12 @@ compared column by column. Equal keys are ordered by increasing [`crate::RowId`]
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableShape) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableShape`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableShape) -> bool`
 
 
 ## Module `snapshot`
@@ -688,12 +690,12 @@ so that both implementations and the `txn` module (`check_write_conflict`) share
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> Snapshot`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Snapshot) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> Snapshot`
 
 
 

@@ -115,6 +115,7 @@ for what a transaction holds against others.
 - [`lock::LockWait`](#methods-of-locklockwait)
 - [`manager`](#module-manager)
 - [`manager::TransactionManager`](#methods-of-managertransactionmanager)
+- [`schema_lock`](#module-schema_lock)
 - [`snapshot_modes`](#module-snapshot_modes)
 - [`table_lock`](#module-table_lock)
 
@@ -851,17 +852,6 @@ lock manager (shared locks held or released, 1222, 1205).
 
 **Methods:**
 
-- `fn set_versioning_options(self: &Self, db: DbId, opts: VersioningOptions)` - Replaces the options of `db`, the call the executor makes after
-- `fn versioning_options(self: &Self, db: DbId) -> VersioningOptions` - The options of `db`: what was last pushed, both off otherwise
-- `fn begin_in(self: &Self, db: DbId, isolation: IsolationLevel) -> SqlResult<TxnHandle>` - Opens a transaction on `db` at `isolation` and returns its handle.
-- `fn versioning_mode(self: &Self, txn: &TxnHandle) -> VersioningMode` - The mode the reads of `txn` are served at, at its own level: the table of the module
-- `fn active_locks(self: &Self) -> Vec<LockInfo>` - The locks held and the requests waiting, resource by resource in the order of
-- `fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>` - Takes the table lock the hints ask for before one instruction walks the rows of
-- `fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Gives back a table lock that was to end with the instruction.
-- `fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>` - When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
-- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
-- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
-- `fn wait_for_schema_stability(self: &Self, txn: &TxnHandle, table: TableId, timeout: LockTimeout, wait: &LockWait) -> SqlResult<bool>` - Waits, as the binding of a statement that names `table` does, until no other
 - `fn new(storage: Arc<dyn Storage>) -> Self` - A manager over `storage`, with an empty open-transaction list, the next identifier from
 - `fn bump_next_id_above_storage(self: &Self)` - Raises the next identifier above [`Storage::committed_txn_high_water`] when a second
 - `fn locks(self: &Self) -> &LockManager` - The lock manager of this server, for the callers that name a mode or a resource
@@ -881,7 +871,20 @@ lock manager (shared locks held or released, 1222, 1205).
 - `fn read_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<ReadAccess>` - Takes the locks the level and the hints ask for before `txn` reads one row, and says
 - `fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> SqlResult<()>` - Gives back the shared lock of a row read that was to end with the row.
 - `fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<()>` - Takes the exclusive lock `txn` needs to change one row, held until it commits or
+- `fn end_statement(self: &Self, txn: &TxnHandle, held_for_the_statement: &[TableId]) -> SqlResult<()>` - Gives back, at the end of one statement of `txn`, the table locks that were to end
+- `fn table_lock(self: &Self, txn: &TxnHandle, table: TableId, hints: &LockIntent) -> SqlResult<TableLockDecision>` - Takes the table lock the hints ask for before one instruction walks the rows of
+- `fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Gives back a table lock that was to end with the instruction.
+- `fn maybe_escalate(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<Option<TableLockDecision>>` - When `txn` holds at least [`ESCALATION_THRESHOLD`] row locks on `table`, gives those
+- `fn active_locks(self: &Self) -> Vec<LockInfo>` - The locks held and the requests waiting, resource by resource in the order of
+- `fn schema_stability_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-S` of a statement that reads the shape of `table`, held until `txn`
+- `fn schema_modify_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>` - Takes the `Sch-M` of a statement that changes the shape of `table`, held until `txn`
+- `fn wait_for_schema_stability(self: &Self, txn: &TxnHandle, table: TableId, timeout: LockTimeout, wait: &LockWait) -> SqlResult<bool>` - Waits, as the binding of a statement that names `table` does, until no other
+- `fn hold_schema_stability(self: &Self, txn: &TxnHandle, table: TableId, timeout: LockTimeout, wait: &LockWait) -> SqlResult<SchemaHold>` - Takes the `Sch-S` of a statement that is about to run on `table`, waiting as
 - `fn set_deadlock_priority(self: &Self, txn: &TxnHandle, priority: i16)` - Sets the `DEADLOCK_PRIORITY` of an open transaction, read when a cycle has to pick a
+- `fn set_versioning_options(self: &Self, db: DbId, opts: VersioningOptions)` - Replaces the options of `db`, the call the executor makes after
+- `fn versioning_options(self: &Self, db: DbId) -> VersioningOptions` - The options of `db`: what was last pushed, both off otherwise
+- `fn begin_in(self: &Self, db: DbId, isolation: IsolationLevel) -> SqlResult<TxnHandle>` - Opens a transaction on `db` at `isolation` and returns its handle.
+- `fn versioning_mode(self: &Self, txn: &TxnHandle) -> VersioningMode` - The mode the reads of `txn` are served at, at its own level: the table of the module
 
 
 ## Methods of `manager::TransactionManager`
@@ -1130,6 +1133,43 @@ fn end_row_read(self: &Self, txn: &TxnHandle, table: TableId, row: RowId) -> Sql
 
 
 
+### `manager::TransactionManager::end_statement`
+
+*Function*
+
+Gives back, at the end of one statement of `txn`, the table locks that were to end
+with it, and keeps the others.
+
+Two kinds go, table by table, when they are what `txn` holds on the table:
+- the `IS` of a read at a level whose row locks end with the row (`ReadUncommitted`,
+  `ReadCommitted`, `Snapshot`, [`releases_at_end_of_row`]), when no row lock of the
+  table is held any more: a writer of a row still holds its `IX`, a read under a
+  `REPEATABLEREAD` hint still holds the `S` of its rows, and both keep the table;
+- the `Sch-S` [`TransactionManager::hold_schema_stability`] took for the statement,
+  one of `held_for_the_statement`.
+
+A table where the transaction also holds an `IX`, an `S`, an `X` or a `Sch-M` keeps
+its two modes to the end of the transaction: the lock manager gives back the two
+families of a resource together, and what stays stands in the way of a `Sch-M` of
+another transaction as the `Sch-S` did (`tests/isolation.rs`,
+`the_is_of_a_read_committed_read_goes_with_the_statement`,
+`the_is_of_a_repeatable_read_stays_to_the_end`,
+`a_written_table_keeps_its_locks_at_the_end_of_the_statement`).
+
+A read under a `REPEATABLEREAD` or `HOLDLOCK` hint in a `ReadCommitted` transaction
+that found no row leaves no row lock behind, so its `IS` goes too: the stronger hint
+is told apart by the row locks it keeps.
+
+## Errors
+
+The error of [`crate::lock::LockManager::unlock`], a caller bug.
+
+```rust
+fn end_statement(self: &Self, txn: &TxnHandle, held_for_the_statement: &[TableId]) -> SqlResult<()>
+```
+
+
+
 ### `manager::TransactionManager::end_table_lock`
 
 *Function*
@@ -1148,6 +1188,34 @@ on the table.
 
 ```rust
 fn end_table_lock(self: &Self, txn: &TxnHandle, table: TableId) -> SqlResult<()>
+```
+
+
+
+### `manager::TransactionManager::hold_schema_stability`
+
+*Function*
+
+Takes the `Sch-S` of a statement that is about to run on `table`, waiting as
+[`TransactionManager::wait_for_schema_stability`] does, and keeps it: the caller
+gives it back when the statement ends, through [`TransactionManager::end_statement`].
+
+Nothing is taken when `txn` already holds a mode on the table, which stands in the
+way of a `Sch-M` of another transaction as the `Sch-S` would (`tests/schema_lock.rs`,
+`a_held_sch_s_is_not_taken_over_a_mode_already_held`); [`SchemaHold::taken`] says
+whether this call took it, [`SchemaHold::waited`] whether it waited for another
+transaction. A `DROP TABLE` or an `ALTER TABLE` another transaction asks for while
+the `Sch-S` is held waits for its end (`tests/schema_lock.rs`,
+`a_held_sch_s_makes_a_ddl_wait_for_the_end_of_the_statement`).
+
+## Errors
+
+Those of [`TransactionManager::wait_for_schema_stability`]: 1222 state 56 when
+`timeout` runs out, 1205 for a deadlock victim, the internal error of a cancelled
+wait.
+
+```rust
+fn hold_schema_stability(self: &Self, txn: &TxnHandle, table: TableId, timeout: LockTimeout, wait: &LockWait) -> SqlResult<SchemaHold>
 ```
 
 
@@ -1660,6 +1728,38 @@ fn versioning_options(self: &Self, db: DbId) -> VersioningOptions
 
 
 
+### `manager::TransactionManager::wait_for_schema_stability`
+
+*Function*
+
+Waits, as the binding of a statement that names `table` does, until no other
+transaction holds the `Sch-M` of that table, then gives the `Sch-S` it took back;
+answers whether it had to wait.
+
+Nothing is asked when `txn` already holds a mode on the table: what it holds stands
+in the way of a `Sch-M` of another transaction, and giving a lock back here would
+give that mode back with it (`tests/schema_lock.rs`,
+`a_wait_at_binding_leaves_the_locks_already_held`). A free table answers `false`
+and leaves nothing held (`a_wait_at_binding_on_a_free_table_holds_nothing`); a
+table under the `Sch-M` of another transaction waits for its end and answers `true`
+(`a_wait_at_binding_waits_for_the_end_of_the_ddl`). The caller binds again after a
+`true`: the catalogue it bound against may have changed during the wait.
+
+`timeout` is the `SET LOCK_TIMEOUT` of the session, passed here because `txn` does
+not carry it (`session_timeout`), and `wait` the cancellation token of the request.
+
+## Errors
+
+1222, severity 16, state 56 when `timeout` runs out (`tests/schema_lock.rs`,
+`a_wait_at_binding_that_times_out_is_1222_state_56`), 1205 for a transaction chosen
+as a deadlock victim, and the internal error of a cancelled wait.
+
+```rust
+fn wait_for_schema_stability(self: &Self, txn: &TxnHandle, table: TableId, timeout: LockTimeout, wait: &LockWait) -> SqlResult<bool>
+```
+
+
+
 ### `manager::TransactionManager::write_lock`
 
 *Function*
@@ -1684,6 +1784,32 @@ The error of a refused lock, as [`TransactionManager::read_lock`] reports it.
 ```rust
 fn write_lock(self: &Self, txn: &TxnHandle, table: TableId, row: RowId, hints: &LockIntent, wait: &LockWait) -> SqlResult<()>
 ```
+
+
+## Module `schema_lock`
+
+### `schema_lock::SchemaHold`
+
+*Struct*
+
+What [`TransactionManager::hold_schema_stability`] did on one table.
+
+**Fields:**
+- `taken: bool` - The `Sch-S` was taken by this call: the end of the statement gives it back.
+- `waited: bool` - Another transaction held the `Sch-M` of the table, and the call waited for its end.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SchemaHold) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> SchemaHold`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> SchemaHold`
 
 
 ## Module `snapshot_modes`
@@ -1731,14 +1857,14 @@ Built by its literal or by [`VersioningOptions::default`], which is both off.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> VersioningOptions`
 - **PartialEq**
   - `fn eq(self: &Self, other: &VersioningOptions) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> VersioningOptions`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `table_lock`
@@ -1767,11 +1893,11 @@ What granularity one instruction uses on one table.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> TableLockDecision`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableLockDecision) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> TableLockDecision`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`

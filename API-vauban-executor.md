@@ -602,6 +602,8 @@ host that opens a context per statement").
 - `control`: A statement of the control of flow written at `site` ended: the test of an `IF` or
 - `cancelled`: Whether the caller raised the cancellation token.
 - `xact_abort`: Whether `SET XACT_ABORT ON` holds, under which an error of statement scope ends the
+- `rebind`: Binds again the statement written at the top level of the body at `site`, which
+- `tables_went`: Whether a table the statement written at the top level of the body at `site` was
 
 
 
@@ -671,6 +673,7 @@ What a statement a [`Host`] ran answered.
 - `Stopped(vauban_errors::SqlError)` - It raised this error, on the line the client reads it at, and the program ends with
 - `Reported(vauban_errors::SqlError)` - It ended by this error, which the statement handed to the sink itself with its end,
 - `Holds(Box<vauban_planner::PhysicalStatement>)` - The statement at this position, bound when the program reached it, holds others:
+- `Rebind` - Nothing ran: a table the statement, held by the root at its site, was bound against
 
 **Trait Implementations:**
 
@@ -1103,12 +1106,12 @@ One argument of an `EXECUTE`, evaluated and ready for the session.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EvaluatedExecArg`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
 
 
 
@@ -1245,12 +1248,12 @@ A change of the session environment a statement caused.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EnvironmentChange) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EnvironmentChange`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EnvironmentChange) -> bool`
 
 
 
@@ -1275,12 +1278,12 @@ One column of a result set, as the receiver of the results sees it.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ResultColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResultColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ResultColumn) -> bool`
 
 
 
@@ -1300,12 +1303,12 @@ One call received by a [`CollectSink`], in the order it was made.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SinkEvent) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SinkEvent`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SinkEvent) -> bool`
 
 
 
