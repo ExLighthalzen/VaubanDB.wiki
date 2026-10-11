@@ -476,6 +476,49 @@ fn bound_value(value: &Value, from: &TypeInfo, declared: &TypeInfo) -> SqlResult
 
 ## Module `server`
 
+### `server::ConnectionLimits`
+
+*Struct*
+
+Bounds on what one client may hold of the server before its login and after it.
+
+**Fields:**
+- `login_timeout: std::time::Duration` - Time a connection has, from its acceptance, to complete the PRELOGIN exchange, the
+- `max_connections: usize` - Connections served at once. The one beyond is answered error 17809 at its LOGIN7
+- `max_message_size: Option<usize>` - Largest client message after the login, in payload bytes; `None` keeps the 32 MiB
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> ConnectionLimits`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> Self`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConnectionLimits) -> bool`
+
+
+
+### `server::DEFAULT_LOGIN_TIMEOUT`
+
+*Constant*: `std::time::Duration`
+
+Default of [`ConnectionLimits::login_timeout`].
+
+
+
+### `server::DEFAULT_MAX_CONNECTIONS`
+
+*Constant*: `usize`
+
+Default of [`ConnectionLimits::max_connections`]: the largest value the
+`user connections` server option accepts.
+
+
+
 ### `server::Engine`
 
 *Struct*
@@ -535,7 +578,8 @@ The TCP front of the engine: accepts connections and runs one task per connectio
 
 **Methods:**
 
-- `fn new(engine: Arc<Engine>, cfg: ServerConfig) -> Self` - Builds a server; nothing is bound until [`Server::serve`].
+- `fn new(engine: Arc<Engine>, cfg: ServerConfig) -> Self` - Builds a server with [`ConnectionLimits::default`]; nothing is bound until
+- `fn with_limits(self: Self, limits: ConnectionLimits) -> Self` - Replaces the connection limits of the server.
 - `fn serve(self: Self, listener: TcpListener, shutdown: CancellationToken) -> Result<(), InternalError>` - Accepts connections on `listener` until `shutdown` is cancelled, then stops
 
 
@@ -710,14 +754,14 @@ before reparsing the following statement (`parse_options`).
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SetOptions) -> bool`
 - **Default**
   - `fn default() -> Self`
 - **Clone**
   - `fn clone(self: &Self) -> SetOptions`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SetOptions) -> bool`
 
 
 
@@ -820,12 +864,12 @@ order (module documentation).
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &CallForm<'q>) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> CallForm<'q>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -845,7 +889,7 @@ The value a parameter takes when the call does not supply it.
 - `Bit(bool)` - A `bit`.
 - `Text(&'s str)` - A character string.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -875,10 +919,10 @@ The parameters of a procedure, as a call binds its arguments to them.
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> ProcSignature<'s>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1032,12 +1076,12 @@ spelled another way closes what an `ON` opened (`set_options.rs`,
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IdentityInsertTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IdentityInsertTable) -> bool`
 
 
 
@@ -1078,9 +1122,9 @@ Not held here yet: the batch variables.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SessionState) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SessionState`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SessionState) -> bool`

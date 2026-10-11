@@ -68,6 +68,7 @@ the AST, which the parser made iterative. What is bounded here is the descent of
 - [`datatype`](#module-datatype)
 - [`execute`](#module-execute)
 - [`statement`](#module-statement)
+- [`stored_text`](#module-stored_text)
 - [`variables`](#module-variables)
 - [`variables::BatchVariables`](#methods-of-variablesbatchvariables)
 
@@ -1285,6 +1286,54 @@ fn bind(stmt: &vauban_parser::Statement, ctx: &crate::context::BindContext) -> v
 ```
 
 
+## Module `stored_text`
+
+### `stored_text::ExpressionKind`
+
+*Enum*
+
+How the text of an object expression is read back: a `CHECK` is a predicate, a `DEFAULT`
+and a computed column are values. The two are parsed in different positions of a `SELECT`
+([`parse_stored_expression`]).
+
+**Variants:**
+- `Predicate` - The predicate of a `CHECK`.
+- `Value` - The value of a `DEFAULT` or of a computed column.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ExpressionKind) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ExpressionKind`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+
+### `stored_text::parse_stored_expression`
+
+*Function*
+
+Reads back the stored text of an object expression.
+
+A predicate is read as the `WHERE` of `SELECT 1 WHERE <text>`, a value as the one item of
+`SELECT <text>`. A type name written between brackets, `CONVERT([int],(1))`, is kept with
+its brackets by the parser; it is taken off here so that the tree names the type `int`,
+as it would for `CONVERT(int, 1)` (unit test `a_bracketed_type_name_reads_back_bare`).
+
+## Errors
+
+The syntax error of the text, or the internal error when the text holds something else
+than one expression.
+
+```rust
+fn parse_stored_expression(text: &str, kind: ExpressionKind) -> vauban_errors::SqlResult<vauban_parser::Expr>
+```
+
+
 ## Module `variables`
 
 ### `variables::BatchVariables`
@@ -1315,14 +1364,14 @@ statement is being bound.
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
+- **VariableScope**
+  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
 - **Default**
   - `fn default() -> BatchVariables`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **VariableScope**
-  - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
-- **Clone**
-  - `fn clone(self: &Self) -> BatchVariables`
 
 
 ## Methods of `variables::BatchVariables`

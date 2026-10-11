@@ -34,6 +34,8 @@ values and `Token` values into bytes. Only `session` and `cli` use it.
 - [`prelogin`](#module-prelogin)
 - [`rpc`](#module-rpc)
 - [`stream`](#module-stream)
+- [`stream::TdsReader`](#methods-of-streamtdsreader)
+- [`stream::TdsStream`](#methods-of-streamtdsstream)
 - [`tm`](#module-tm)
 - [`tokens`](#module-tokens)
 
@@ -55,7 +57,7 @@ Whether the client asks the server to reset the connection state
 - `Full` - RESETCONNECTION (0x08): full reset.
 - `SkipTransaction` - RESETCONNECTIONSKIPTRAN (0x10): reset, skipping transaction rollback.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -383,7 +385,8 @@ Read half of a `TdsStream` after `split`.
 
 **Methods:**
 
-- `fn read_message(self: & mut Self) -> Result<ClientMessage, TdsError>` - Reads and decodes the next client message.
+- `fn read_message(self: & mut Self) -> Result<ClientMessage, TdsError>` - Reads and decodes the next client message; an oversized one is skipped and
+- `fn take_skipped_reset(self: & mut Self) -> ResetConnection` - The RESETCONNECTION or RESETCONNECTIONSKIPTRAN of the last message `read_message`
 
 
 
@@ -402,14 +405,15 @@ A TDS connection after PRELOGIN: raw socket or TLS, framing, packet size, negoti
 
 **Methods:**
 
+- `fn accept(tcp: TcpStream, tls: Option<Arc<ServerConfig>>, policy: EncryptPolicy) -> Result<Self, TdsError>` - Performs the PRELOGIN exchange and, if negotiated, the TLS handshake carried in
 - `fn read_message(self: & mut Self) -> Result<ClientMessage, TdsError>` - Reads and decodes the next client message, whatever the transport.
+- `fn set_max_message_size(self: & mut Self, max: usize)` - Largest client message, in payload bytes, that `read_message` hands over; the
 - `fn write_tokens(self: & mut Self, tokens: &[Token]) -> Result<(), TdsError>` - Encodes `tokens` into the response buffer; every packet that becomes full leaves
 - `fn flush(self: & mut Self) -> Result<(), TdsError>` - Ends the current response: sends the remainder with EOM. One response = one `flush`;
 - `fn set_packet_size(self: & mut Self, size: u16)` - Packet size for the packets sent from now on (clamped to `512..=32767`).
 - `fn set_spid(self: & mut Self, spid: i16)` - SPID written in the header of every following packet ([MS-TDS] 2.2.3.1.4); 0 before.
 - `fn downgrade_encryption(self: Self) -> Self` - Goes back to clear text when the negotiated mode is `LoginOnly` (ENCRYPT_OFF): the
 - `fn split(self: Self) -> (TdsReader<S>, TdsWriter<S>)` - Splits the connection into independent halves so that an ATTENTION can be read
-- `fn accept(tcp: TcpStream, tls: Option<Arc<ServerConfig>>, policy: EncryptPolicy) -> Result<Self, TdsError>` - Performs the PRELOGIN exchange and, if negotiated, the TLS handshake carried in
 
 
 
@@ -429,6 +433,49 @@ and SPID.
 - `fn flush(self: & mut Self) -> Result<(), TdsError>` - Same as `TdsStream::flush`.
 - `fn set_packet_size(self: & mut Self, size: u16)` - Same as `TdsStream::set_packet_size`.
 - `fn set_spid(self: & mut Self, spid: i16)` - Same as `TdsStream::set_spid`.
+
+
+## Methods of `stream::TdsReader`
+
+### `stream::TdsReader::take_skipped_reset`
+
+*Function*
+
+The RESETCONNECTION or RESETCONNECTIONSKIPTRAN of the last message `read_message`
+dropped for its size ([MS-TDS] 2.2.3.1.2), then `None` until another such message.
+A client that set the bit expects the reset even though its request is refused.
+
+```rust
+fn take_skipped_reset(self: & mut Self) -> ResetConnection
+```
+
+
+## Methods of `stream::TdsStream`
+
+### `stream::TdsStream::set_max_message_size`
+
+*Function*
+
+Largest client message, in payload bytes, that `read_message` hands over; the
+reader half returned by [`TdsStream::split`] keeps it. 32 MiB until set. The PRELOGIN keeps its own, much smaller, bound.
+
+```rust
+fn set_max_message_size(self: & mut Self, max: usize)
+```
+
+
+
+### `stream::TdsStream::split`
+
+*Function*
+
+Splits the connection into independent halves so that an ATTENTION can be read
+while a response is being written. The writer takes the buffer, the packet size,
+the `PacketID` counter and the SPID with it.
+
+```rust
+fn split(self: Self) -> (TdsReader<S>, TdsWriter<S>)
+```
 
 
 ## Module `tm`
@@ -454,12 +501,12 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TmRequest) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TmRequest`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TmRequest) -> bool`
 
 
 ## Module `tokens`
@@ -481,14 +528,14 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> ColumnFlags`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnFlags) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnFlags`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Default**
-  - `fn default() -> ColumnFlags`
 
 
 
@@ -507,12 +554,12 @@ One column of a COLMETADATA ([MS-TDS] 2.2.7, token COLMETADATA, ColumnData).
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
 
 
 
@@ -567,12 +614,12 @@ ENVCHANGE payloads ([MS-TDS] 2.2.7, token ENVCHANGE, `Type` field).
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EnvChange) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EnvChange`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EnvChange) -> bool`
 
 
 
@@ -590,12 +637,12 @@ One acknowledged feature of a FEATUREEXTACK ([MS-TDS] 2.2.7, token FEATUREEXTACK
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &FeatureAck) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> FeatureAck`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &FeatureAck) -> bool`
 
 
 
@@ -623,9 +670,9 @@ the presence of NULLs.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Token) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Token`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Token) -> bool`

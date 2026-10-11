@@ -261,8 +261,8 @@ being deleted; `drop_table` reads it to refuse 3726 (`tests/constraints.rs`,
 - `constraint: crate::ids::ObjectId` - The constraint object, whose name is read through
 - `columns: Vec<crate::ids::ColumnId>` - Columns of the child, in the order they were declared.
 - `referenced_columns: Vec<crate::ids::ColumnId>` - Columns of the referenced table, in the same order.
-- `on_delete: vauban_parser::RefAction` - `ON DELETE` action as declared. Stored and not applied (module documentation).
-- `on_update: vauban_parser::RefAction` - `ON UPDATE` action as declared, under the same rule.
+- `on_delete: crate::def::RefAction` - `ON DELETE` action as declared. Stored and not applied (module documentation).
+- `on_update: crate::def::RefAction` - `ON UPDATE` action as declared, under the same rule.
 
 
 ## Module `def`
@@ -286,12 +286,12 @@ One variant per call: a statement that lists several changes is split by the bin
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &AlterTable) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> AlterTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &AlterTable) -> bool`
 
 
 
@@ -302,15 +302,15 @@ One variant per call: a statement that lists several changes is split by the bin
 A column of a [`TableDef`]. The catalogue answers with a
 [`ColumnMeta`](crate::ColumnMeta), which adds the identifier and the position.
 
-Distinct from [`vauban_parser::ColumnDef`], which holds the text of the declaration: this
-one holds a resolved [`TypeInfo`].
+Distinct from the column of a parsed statement: this one holds a resolved [`TypeInfo`] and
+the stored text of its expressions.
 
 **Fields:**
 - `name: String` - Name of the column.
 - `ty: vauban_types::TypeInfo` - Type, nullability and collation of the column.
-- `default: Option<vauban_parser::Expr>` - Expression of its `DEFAULT`, `None` when the column has no default clause.
+- `default: Option<String>` - Stored text of its `DEFAULT`, `((0))` for `DEFAULT 0`, `None` when the column has no
 - `identity: Option<crate::meta::IdentitySpec>` - `IDENTITY` property, `None` for a column declared without the clause. A bare
-- `computed: Option<vauban_parser::Expr>` - Expression of a computed column, `None` for a stored column.
+- `computed: Option<String>` - Stored text of the expression of a computed column, `([a]+(1))` for `AS a + 1`, `None`
 
 **Traits:** Eq
 
@@ -337,9 +337,9 @@ generates one, and the code that creates the constraint decides the generated te
 **Variants:**
 - `PrimaryKey{ name: Option<String>, columns: Vec<SortedColumn>, clustered: bool }` - `PRIMARY KEY`.
 - `Unique{ name: Option<String>, columns: Vec<SortedColumn>, clustered: bool }` - `UNIQUE`.
-- `ForeignKey{ name: Option<String>, columns: Vec<String>, referenced: crate::meta::QualifiedName, referenced_columns: Vec<String>, on_delete: vauban_parser::RefAction, on_update: vauban_parser::RefAction }` - `FOREIGN KEY`.
-- `Check{ name: Option<String>, expr: vauban_parser::Expr }` - `CHECK`.
-- `Default{ name: Option<String>, column: String, expr: vauban_parser::Expr }` - `DEFAULT`.
+- `ForeignKey{ name: Option<String>, columns: Vec<String>, referenced: crate::meta::QualifiedName, referenced_columns: Vec<String>, on_delete: RefAction, on_update: RefAction }` - `FOREIGN KEY`.
+- `Check{ name: Option<String>, expr: String }` - `CHECK`.
+- `Default{ name: Option<String>, column: String, expr: String }` - `DEFAULT`.
 
 **Traits:** Eq
 
@@ -371,12 +371,39 @@ The index [`Catalog::create_index`](crate::Catalog::create_index) is asked to cr
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &IndexDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IndexDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &IndexDef) -> bool`
+
+
+
+### `def::RefAction`
+
+*Enum*
+
+The action of a `FOREIGN KEY` on `DELETE` or `UPDATE` of the row it points at.
+
+**Variants:**
+- `NoAction` - `NO ACTION`, the action of a clause left out.
+- `Cascade` - `CASCADE`.
+- `SetNull` - `SET NULL`.
+- `SetDefault` - `SET DEFAULT`.
+
+**Traits:** Copy, Eq
+
+**Trait Implementations:**
+
+- **Clone**
+  - `fn clone(self: &Self) -> RefAction`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &RefAction) -> bool`
 
 
 
@@ -421,12 +448,12 @@ The table [`Catalog::create_table`](crate::Catalog::create_table) is asked to cr
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableDef) -> bool`
 
 
 ## Module `ids`
@@ -482,20 +509,20 @@ in this crate assigns one yet.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Ord**
   - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
-- **Clone**
-  - `fn clone(self: &Self) -> ObjectId`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Display**
   - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ObjectId(7)` gives `7`),
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialOrd**
   - `fn partial_cmp(self: &Self, other: &ObjectId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectId) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> ObjectId`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Module `meta`
@@ -511,9 +538,9 @@ A column of a [`TableMeta`].
 - `name: String` - Name of the column.
 - `ty: vauban_types::TypeInfo` - Type, nullability and collation of the column.
 - `ordinal: u16` - Position of the column in the [`Row`](vauban_storage::Row) of `storage`, from `0`.
-- `default: Option<vauban_parser::Expr>` - Expression of the `DEFAULT` constraint of the column, the tree read back from its
+- `default: Option<String>` - Stored text of the `DEFAULT` constraint of the column, the text
 - `identity: Option<IdentitySpec>` - `IDENTITY` property of the column, `None` for a column declared without the clause.
-- `computed: Option<vauban_parser::Expr>` - Expression of a computed column, the tree read back from its normalised text, `None`
+- `computed: Option<String>` - Stored text of the expression of a computed column, the text
 
 **Methods:**
 
@@ -550,9 +577,9 @@ answering `OBJECT_NAME` for a table as for a constraint. The `FOREIGN KEY`, `CHE
 **Variants:**
 - `PrimaryKey(vauban_storage::IndexId)` - `PRIMARY KEY`, backed by the index of this identifier.
 - `Unique(vauban_storage::IndexId)` - `UNIQUE`, backed by the index of this identifier.
-- `ForeignKey{ constraint: crate::ids::ObjectId, system_named: bool, columns: Vec<crate::ids::ColumnId>, referenced_table: crate::ids::ObjectId, referenced_columns: Vec<crate::ids::ColumnId>, referenced_index: vauban_storage::IndexId, on_delete: vauban_parser::RefAction, on_update: vauban_parser::RefAction }` - `FOREIGN KEY`.
-- `Check{ constraint: crate::ids::ObjectId, system_named: bool, expr: vauban_parser::Expr, definition: String }` - `CHECK`.
-- `Default{ constraint: crate::ids::ObjectId, system_named: bool, column: crate::ids::ColumnId, expr: vauban_parser::Expr }` - `DEFAULT`.
+- `ForeignKey{ constraint: crate::ids::ObjectId, system_named: bool, columns: Vec<crate::ids::ColumnId>, referenced_table: crate::ids::ObjectId, referenced_columns: Vec<crate::ids::ColumnId>, referenced_index: vauban_storage::IndexId, on_delete: crate::def::RefAction, on_update: crate::def::RefAction }` - `FOREIGN KEY`.
+- `Check{ constraint: crate::ids::ObjectId, system_named: bool, definition: String }` - `CHECK`.
+- `Default{ constraint: crate::ids::ObjectId, system_named: bool, column: crate::ids::ColumnId, definition: String }` - `DEFAULT`.
 
 **Methods:**
 
@@ -562,12 +589,12 @@ answering `OBJECT_NAME` for a table as for a constraint. The `FOREIGN KEY`, `CHE
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ConstraintMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
 
 
 
@@ -641,8 +668,6 @@ a row is a [`Decimal`](vauban_types::Decimal).
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> Self` - `IDENTITY(1, 1)`, the property of a bare `IDENTITY`.
 - **PartialEq**
   - `fn eq(self: &Self, other: &IdentitySpec) -> bool`
 - **Clone**
@@ -651,6 +676,8 @@ a row is a [`Decimal`](vauban_types::Decimal).
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Default**
+  - `fn default() -> Self` - `IDENTITY(1, 1)`, the property of a bare `IDENTITY`.
 
 
 
@@ -892,10 +919,10 @@ slice (unit test `an_empty_snapshot_resolves_nothing`).
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> CatalogSnapshot`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Methods of `snapshot::CatalogSnapshot`
