@@ -57,18 +57,18 @@ Whether the client asks the server to reset the connection state
 - `Full` - RESETCONNECTION (0x08): full reset.
 - `SkipTransaction` - RESETCONNECTIONSKIPTRAN (0x10): reset, skipping transaction rollback.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ResetConnection) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResetConnection`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Default**
   - `fn default() -> ResetConnection`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ResetConnection) -> bool`
 
 
 ## Module `batch`
@@ -405,7 +405,6 @@ A TDS connection after PRELOGIN: raw socket or TLS, framing, packet size, negoti
 
 **Methods:**
 
-- `fn accept(tcp: TcpStream, tls: Option<Arc<ServerConfig>>, policy: EncryptPolicy) -> Result<Self, TdsError>` - Performs the PRELOGIN exchange and, if negotiated, the TLS handshake carried in
 - `fn read_message(self: & mut Self) -> Result<ClientMessage, TdsError>` - Reads and decodes the next client message, whatever the transport.
 - `fn set_max_message_size(self: & mut Self, max: usize)` - Largest client message, in payload bytes, that `read_message` hands over; the
 - `fn write_tokens(self: & mut Self, tokens: &[Token]) -> Result<(), TdsError>` - Encodes `tokens` into the response buffer; every packet that becomes full leaves
@@ -413,7 +412,9 @@ A TDS connection after PRELOGIN: raw socket or TLS, framing, packet size, negoti
 - `fn set_packet_size(self: & mut Self, size: u16)` - Packet size for the packets sent from now on (clamped to `512..=32767`).
 - `fn set_spid(self: & mut Self, spid: i16)` - SPID written in the header of every following packet ([MS-TDS] 2.2.3.1.4); 0 before.
 - `fn downgrade_encryption(self: Self) -> Self` - Goes back to clear text when the negotiated mode is `LoginOnly` (ENCRYPT_OFF): the
+- `fn stays_encrypted_after_login(self: &Self) -> bool` - Whether the connection stays encrypted once the login is over: true when the client
 - `fn split(self: Self) -> (TdsReader<S>, TdsWriter<S>)` - Splits the connection into independent halves so that an ATTENTION can be read
+- `fn accept(tcp: TcpStream, tls: Option<Arc<ServerConfig>>, policy: EncryptPolicy) -> Result<Self, TdsError>` - Performs the PRELOGIN exchange and, if negotiated, the TLS handshake carried in
 
 
 
@@ -451,6 +452,22 @@ fn take_skipped_reset(self: & mut Self) -> ResetConnection
 
 
 ## Methods of `stream::TdsStream`
+
+### `stream::TdsStream::downgrade_encryption`
+
+*Function*
+
+Goes back to clear text when the negotiated mode is `LoginOnly` (ENCRYPT_OFF): the
+raw stream is taken back without `close_notify`, as the state machine of
+[MS-TDS] 3.3.5 sends the login response in clear text. No-op in any other mode.
+The session calls it after reading the LOGIN7 and before writing the response,
+when the client is waiting: nothing decrypted is pending on either side.
+
+```rust
+fn downgrade_encryption(self: Self) -> Self
+```
+
+
 
 ### `stream::TdsStream::set_max_message_size`
 
@@ -501,12 +518,12 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TmRequest) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TmRequest`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TmRequest) -> bool`
 
 
 ## Module `tokens`
@@ -528,14 +545,14 @@ session matches it against the transaction it handed out in its ENVCHANGE.
 
 **Trait Implementations:**
 
-- **Default**
-  - `fn default() -> ColumnFlags`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnFlags) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnFlags`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Default**
+  - `fn default() -> ColumnFlags`
 
 
 
@@ -554,12 +571,12 @@ One column of a COLMETADATA ([MS-TDS] 2.2.7, token COLMETADATA, ColumnData).
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
 
 
 
@@ -580,8 +597,6 @@ The spec names (`DONE_MORE`…) live only in the comments; combine with `|`.
 
 **Trait Implementations:**
 
-- **BitOr**
-  - `fn bitor(self: Self, rhs: Self) -> Self`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DoneStatus) -> bool`
 - **Clone**
@@ -592,6 +607,8 @@ The spec names (`DONE_MORE`…) live only in the comments; combine with `|`.
   - `fn bitor_assign(self: & mut Self, rhs: Self)`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **BitOr**
+  - `fn bitor(self: Self, rhs: Self) -> Self`
 
 
 
@@ -614,12 +631,12 @@ ENVCHANGE payloads ([MS-TDS] 2.2.7, token ENVCHANGE, `Type` field).
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EnvChange) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EnvChange`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EnvChange) -> bool`
 
 
 
@@ -637,12 +654,12 @@ One acknowledged feature of a FEATUREEXTACK ([MS-TDS] 2.2.7, token FEATUREEXTACK
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &FeatureAck) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> FeatureAck`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &FeatureAck) -> bool`
 
 
 
@@ -670,9 +687,9 @@ the presence of NULLs.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Token) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Token`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Token) -> bool`

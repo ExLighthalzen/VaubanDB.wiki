@@ -46,6 +46,9 @@ client reads is a view over them.
 - [`meta::SnapshotIsolationState`](#methods-of-metasnapshotisolationstate)
 - [`snapshot`](#module-snapshot)
 - [`snapshot::CatalogSnapshot`](#methods-of-snapshotcatalogsnapshot)
+- [`views::dm_exec::live`](#module-viewsdm_execlive)
+- [`views::sys_extra`](#module-viewssys_extra)
+- [`views::sys_principals`](#module-viewssys_principals)
 
 ## Module `catalog`
 
@@ -61,7 +64,9 @@ in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be p
 
 **Methods:**
 
-- `fn alter_table_filling(self: &Self, txn: &TxnHandle, table: ObjectId, change: &AlterTable, fill: & mut dyn FnMut) -> SqlResult<TableMeta>` - [`Catalog::alter_table`], with the value each existing row takes in a `NOT NULL`
+- `fn live_sessions(self: &Self) -> &LiveSessions` - The live sessions of the engine.
+- `fn live_rows(self: &Self, table: TableId) -> Option<Vec<Row>>` - The rows a scan of `table` reads instead of `storage`: those of the live sessions
+- `fn bump_identity_after_explicit(self: &Self, txn: &TxnHandle, table: ObjectId, explicit: i64) -> SqlResult<()>` - Raises the identity counter after an explicit value was written under
 - `fn bootstrap(storage: Arc<dyn Storage>, txn: Arc<TransactionManager>) -> Result<Self, InternalError>` - Opens the catalogue of `storage`, creating the system databases, their schemas and
 - `fn snapshot(self: &Self, txn: &TxnHandle) -> CatalogSnapshot` - The catalogue as `txn` sees it: the rows its snapshot makes visible.
 - `fn create_database(self: &Self, txn: &TxnHandle, name: &str, collation: Option<Collation>) -> SqlResult<DbId>` - Creates a database named `name`, with `collation` or the collation of the instance.
@@ -74,11 +79,11 @@ in ordinary `storage` tables, so a mutation takes the [`TxnHandle`] it must be p
 - `fn next_identity(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<Decimal>` - Hands out the next `IDENTITY` value of `table`.
 - `fn identity_current(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<Option<Decimal>>` - Reads the last identity value generated for `table_id`, for `IDENT_CURRENT`.
 - `fn reset_identity_for_truncate(self: &Self, txn: &TxnHandle, table_id: ObjectId) -> SqlResult<()>` - Clears the identity counter of `table_id` so the next [`Self::next_identity`] starts
+- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
+- `fn alter_table_filling(self: &Self, txn: &TxnHandle, table: ObjectId, change: &AlterTable, fill: & mut dyn FnMut) -> SqlResult<TableMeta>` - [`Catalog::alter_table`], with the value each existing row takes in a `NOT NULL`
 - `fn referencing_foreign_keys(self: &Self, table: ObjectId) -> SqlResult<Vec<ReferencingForeignKey>>` - The foreign keys that point at `table`, by increasing child [`ObjectId`].
 - `fn constraints_of(self: &Self, table: ObjectId) -> SqlResult<Vec<ObjectMeta>>` - The constraint objects of `table` — its `FOREIGN KEY`, `CHECK` and `DEFAULT` — by
 - `fn resolve_constraint(self: &Self, database: DbId, schema: &str, name: &str) -> SqlResult<Option<ObjectMeta>>` - The constraint of the database `database` written `schema.name`, `None` when the name
-- `fn bump_identity_after_explicit(self: &Self, txn: &TxnHandle, table: ObjectId, explicit: i64) -> SqlResult<()>` - Raises the identity counter after an explicit value was written under
-- `fn set_database_option(self: &Self, txn: &TxnHandle, db: DbId, option: DatabaseOption, on: bool) -> SqlResult<()>` - Switches `option` on or off for the database `db`, inside `txn`.
 
 
 ## Methods of `catalog::Catalog`
@@ -286,10 +291,10 @@ One variant per call: a statement that lists several changes is split by the bin
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> AlterTable`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> AlterTable`
 - **PartialEq**
   - `fn eq(self: &Self, other: &AlterTable) -> bool`
 
@@ -316,12 +321,12 @@ the stored text of its expressions.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ColumnDef) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> ColumnDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnDef`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ColumnDef) -> bool`
 
 
 
@@ -345,10 +350,10 @@ generates one, and the code that creates the constraint decides the generated te
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ConstraintDef) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ConstraintDef`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ConstraintDef) -> bool`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
@@ -371,10 +376,10 @@ The index [`Catalog::create_index`](crate::Catalog::create_index) is asked to cr
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> IndexDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> IndexDef`
 - **PartialEq**
   - `fn eq(self: &Self, other: &IndexDef) -> bool`
 
@@ -392,18 +397,18 @@ The action of a `FOREIGN KEY` on `DELETE` or `UPDATE` of the row it points at.
 - `SetNull` - `SET NULL`.
 - `SetDefault` - `SET DEFAULT`.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> RefAction`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &RefAction) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> RefAction`
 
 
 
@@ -424,12 +429,12 @@ columns of the table.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SortedColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SortedColumn`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -448,12 +453,12 @@ The table [`Catalog::create_table`](crate::Catalog::create_table) is asked to cr
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableDef) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> TableDef`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> TableDef`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableDef) -> bool`
 
 
 ## Module `ids`
@@ -474,20 +479,20 @@ the row, which is why [`ColumnMeta`](crate::ColumnMeta) carries `ordinal` as wel
 
 **Trait Implementations:**
 
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ColumnId(7)` gives `7`).
+- **Ord**
+  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnId) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ColumnId`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Display**
-  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ColumnId(7)` gives `7`).
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Ord**
-  - `fn cmp(self: &Self, other: &ColumnId) -> $crate::cmp::Ordering`
 - **PartialOrd**
   - `fn partial_cmp(self: &Self, other: &ColumnId) -> $crate::option::Option<$crate::cmp::Ordering>`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -509,20 +514,20 @@ in this crate assigns one yet.
 
 **Trait Implementations:**
 
-- **Ord**
-  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
-- **Display**
-  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ObjectId(7)` gives `7`),
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result` - Writes the bare decimal integer, without the type name (`ObjectId(7)` gives `7`),
 - **PartialOrd**
   - `fn partial_cmp(self: &Self, other: &ObjectId) -> $crate::option::Option<$crate::cmp::Ordering>`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectId) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ObjectId`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Ord**
+  - `fn cmp(self: &Self, other: &ObjectId) -> $crate::cmp::Ordering`
 
 
 ## Module `meta`
@@ -551,12 +556,12 @@ A column of a [`TableMeta`].
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> ColumnMeta`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ColumnMeta) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> ColumnMeta`
 
 
 
@@ -591,10 +596,10 @@ answering `OBJECT_NAME` for a table as for a constraint. The `FOREIGN KEY`, `CHE
 
 - **Clone**
   - `fn clone(self: &Self) -> ConstraintMeta`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ConstraintMeta) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -615,10 +620,10 @@ A database, as `sys.databases` publishes it.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> DatabaseMeta`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> DatabaseMeta`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DatabaseMeta) -> bool`
 
@@ -668,16 +673,16 @@ a row is a [`Decimal`](vauban_types::Decimal).
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> Self` - `IDENTITY(1, 1)`, the property of a bare `IDENTITY`.
 - **PartialEq**
   - `fn eq(self: &Self, other: &IdentitySpec) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> IdentitySpec`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Default**
-  - `fn default() -> Self` - `IDENTITY(1, 1)`, the property of a bare `IDENTITY`.
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -701,10 +706,10 @@ An index, as `sys.indexes` publishes it.
 
 - **Clone**
   - `fn clone(self: &Self) -> IndexMeta`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &IndexMeta) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -728,14 +733,14 @@ Procedures, functions and triggers are not stored yet.
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ObjectKind`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -765,10 +770,10 @@ table answers `OBJECT_NAME` for a table as for a constraint.
 
 - **Clone**
   - `fn clone(self: &Self) -> ObjectMeta`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ObjectMeta) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -790,12 +795,12 @@ resolution in `snapshot.rs`, which uses the collation of the database.
 
 **Trait Implementations:**
 
+- **Clone**
+  - `fn clone(self: &Self) -> QualifiedName`
 - **PartialEq**
   - `fn eq(self: &Self, other: &QualifiedName) -> bool`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **Clone**
-  - `fn clone(self: &Self) -> QualifiedName`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
@@ -833,12 +838,12 @@ represents them and does not produce them.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SnapshotIsolationState) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SnapshotIsolationState`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -864,10 +869,10 @@ A table, with its columns and its constraints.
 
 - **Clone**
   - `fn clone(self: &Self) -> TableMeta`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TableMeta) -> bool`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 ## Methods of `meta::SnapshotIsolationState`
@@ -999,8 +1004,9 @@ same `object_id` for both (module documentation; `tests/snapshot.rs`,
 next, so a user table whose schema is not `sys` keeps its own identifier
 (`tests/snapshot.rs`, `a_user_table_named_like_a_system_view_does_not_shadow_it`).
 
-A user table it reaches, and the storage table of a name it does not find that another
-open transaction has created or dropped, are kept for
+A user table it reaches, the storage table of a name it does not find that another
+open transaction has created or dropped, and, for a view of [`TABLE_LISTING_VIEWS`],
+the tables and pending names of the database `db` names, are kept for
 [`CatalogSnapshot::take_resolved_tables`] (section "What a binding waits for").
 
 ```rust
@@ -1019,7 +1025,9 @@ last call, each once, in the order they were first reached; the record is emptie
 A user table [`CatalogSnapshot::resolve_object`] found counts with the storage table
 of the version this snapshot holds; a name it did not find counts with the storage
 table of each table of that name another open transaction has created or dropped
-without committing. A system view and an internal table of `master` do not count.
+without committing. A view of [`TABLE_LISTING_VIEWS`] counts with each table of the
+database it was read from and each name pending there; another system view and an
+internal table of `master` do not count.
 With `with_foreign_keys`, a table found also brings the tables its `FOREIGN KEY`
 constraints reference and the tables whose `FOREIGN KEY` references it, the ones a
 write of its rows checks (`tests/snapshot.rs`,
@@ -1049,4 +1057,147 @@ system views of `views/`; `CREATE VIEW` is not implemented yet.
 
 ```rust
 fn view_definition(self: &Self, id: ObjectId) -> Option<&str>
+```
+
+
+## Module `views::dm_exec::live`
+
+### `views::dm_exec::live::LiveConnection`
+
+*Struct*
+
+What [`CONNECTIONS_TABLE`] publishes about the connection of one session.
+
+**Fields:**
+- `client_net_address: String` - `client_net_address`.
+- `client_tcp_port: i32` - `client_tcp_port`.
+- `protocol_version: i32` - `protocol_version`: the TDS version the client announced.
+- `encrypt_option: String` - `encrypt_option`: `TRUE` or `FALSE`.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> LiveConnection`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LiveConnection) -> bool`
+
+
+
+### `views::dm_exec::live::LiveSession`
+
+*Struct*
+
+What [`SESSIONS_TABLE`] publishes about one session.
+
+**Fields:**
+- `session_id: i16` - `session_id`: the SPID of the connection.
+- `login_name: String` - `login_name`.
+- `host_name: String` - `host_name`: the workstation the client named in its login.
+- `program_name: String` - `program_name`: the application the client named in its login.
+- `database_name: String` - The name of the current database, kept so that a caller can tell whether
+- `database_id: i32` - `database_id`: the identifier of the current database.
+- `login_time: vauban_types::DateTime` - `login_time`.
+- `last_request_time: vauban_types::DateTime` - `last_request_time`: the start or the end of the latest request.
+- `status: &'static str` - `status`: `running` while a request executes, `sleeping` between requests.
+- `last_sql_text_len: i32` - `last_sql_text_len`: the length of the text of the latest batch or RPC.
+
+**Traits:** Eq
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> LiveSession`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &LiveSession) -> bool`
+
+
+
+### `views::dm_exec::live::LiveSessions`
+
+*Struct*
+
+The sessions currently connected, keyed by SPID.
+
+Shared by the sessions of the engine through the [`Catalog`] they hold.
+
+**Methods:**
+
+- `fn register(self: &Self, session: LiveSession, connection: LiveConnection)` - Adds `session` and its `connection`, replacing an entry of the same SPID.
+- `fn update<impl FnOnce(&mut LiveSession)>(self: &Self, spid: i16, change: impl Trait)` - Changes the entry of `spid` through `change`; does nothing when `spid` is not
+- `fn get(self: &Self, spid: i16) -> Option<LiveSession>` - The entry of `spid`, `None` when it is not registered.
+- `fn unregister(self: &Self, spid: i16)` - Removes the entry of `spid`.
+- `fn clear(self: &Self)` - Removes every entry (`views::dm_exec::live::tests::clear_empties_the_map`).
+- `fn len(self: &Self) -> usize` - The number of registered sessions.
+- `fn is_empty(self: &Self) -> bool` - Whether no session is registered.
+
+**Trait Implementations:**
+
+- **Default**
+  - `fn default() -> LiveSessions`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+
+
+## Module `views::sys_extra`
+
+### `views::sys_extra::DatabaseFileFacts`
+
+*Struct*
+
+What `sys.database_files` publishes about one file: `file_id`, `type` (`0` data, `1` log) and
+`is_read_only`.
+
+**Fields:**
+- `file_id: i32` - `file_id`: `1` for the data file, `2` for the log file.
+- `file_type: u8` - `type`: `0` for `ROWS`, `1` for `LOG`.
+- `is_read_only: bool` - `is_read_only`.
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DatabaseFileFacts) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> DatabaseFileFacts`
+
+
+
+### `views::sys_extra::database_file_facts`
+
+*Function*
+
+The file of logical name `file` that `sys.database_files` publishes in `database`, `None`
+for a database whose files it does not publish or a name it does not carry. Both names
+compare under the default collation (integration test
+`database_file_facts_are_those_of_the_published_rows`).
+
+```rust
+fn database_file_facts(database: &str, file: &str) -> Option<DatabaseFileFacts>
+```
+
+
+## Module `views::sys_principals`
+
+### `views::sys_principals::server_principal_sid`
+
+*Function*
+
+The `sid` `sys.server_principals` publishes for the login or server role `name`, `None` for a
+name it does not publish.
+
+Read from the rows the bootstrap writes in [`PRINCIPALS_TABLE`] for the server kind, the
+rows the view shows. The name compares under the default collation: `SA` and `sa ` name
+`sa`, ` sa` names nothing (integration test `server_principal_sid_reads_the_published_rows`).
+
+```rust
+fn server_principal_sid(name: &str) -> Option<Vec<u8>>
 ```

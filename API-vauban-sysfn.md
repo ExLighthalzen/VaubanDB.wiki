@@ -189,6 +189,9 @@ are read-only: a function never mutates the session through this trait.
 - `local_net_address`: Local network address of the server endpoint
 - `local_tcp_port`: TCP port of the local server endpoint (`CONNECTIONPROPERTY('local_tcp_port')`),
 - `client_net_address`: Client network address (`CONNECTIONPROPERTY('client_net_address')`), when the
+- `server_principal_sid`: The security identifier the server publishes for the login or server role `name`
+- `database_file`: The file of the current database whose logical name is `name` (`FILEPROPERTY`): its
+- `service_name`: The name of the service the server runs as (`@@SERVICENAME`), `None` by default and
 
 
 
@@ -226,10 +229,6 @@ and the three transaction values of a session outside a transaction: `xact_state
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &StaticContext) -> bool`
-- **Clone**
-  - `fn clone(self: &Self) -> StaticContext`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **EvalContext**
@@ -256,6 +255,10 @@ and the three transaction values of a session outside a transaction: `xact_state
   - `fn session_property(self: &Self, name: &str) -> Option<i32>`
 - **Default**
   - `fn default() -> Self` - 0001-01-01 00:00:00, SPID 0, empty database and server names, `rowcount` 0, no
+- **PartialEq**
+  - `fn eq(self: &Self, other: &StaticContext) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> StaticContext`
 
 
 ## Module `registry`
@@ -303,18 +306,18 @@ Number of arguments a function accepts.
 
 - `fn accepts(self: &Self, n: usize) -> bool` - Returns `true` when a call with `n` arguments matches this arity.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &Arity) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Arity`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &Arity) -> bool`
 
 
 
@@ -349,10 +352,10 @@ later field costs nothing to the functions that ignore it.
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> EvalArgs<'a>`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> EvalArgs<'a>`
 
 
 

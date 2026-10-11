@@ -340,10 +340,6 @@ their tests.
 
 **Methods:**
 
-- `fn new<impl Into<String>>(number: u32, severity: u8, state: u8, message: impl Trait) -> Self` - Builds an error with `line` set to `0` and no `procedure`.
-- `fn with_line(self: Self, line: u32) -> Self` - Sets the 1-based line in the batch that raised the error.
-- `fn with_procedure<impl Into<String>>(self: Self, name: impl Trait) -> Self` - Sets the name of the stored procedure or trigger that raised the error.
-- `fn batch_scope(self: &Self) -> crate::BatchErrorScope` - What this error stops when it is raised during statement execution.
 - `fn incorrect_syntax_near(token: &str, line: u32) -> Self` - Error 102, severity 15, state 1: the parser met an
 - `fn invalid_object_name(name: &str) -> Self` - Error 208, severity 16, state 1: a table, view or
 - `fn parameters_supplied_to_non_function(name: &str) -> Self` - Error 215, severity 16, state 1: arguments were supplied to an object that is not
@@ -378,6 +374,7 @@ their tests.
 - `fn unclosed_quotation_mark(text: &str, line: u32) -> Self` - Error 105, severity 15, state 1 (`SELECT 'abc;`): a character string literal is not
 - `fn missing_end_comment_mark(line: u32) -> Self` - Error 113, severity 15, state 1 (`SELECT 1 /* oops`): a block comment is not closed
 - `fn incorrect_syntax_near_keyword(keyword: &str, line: u32) -> Self` - Error 156, severity 15, state 1 (`SELECT FROM t;`): the parser met a reserved
+- `fn with_after_unterminated_statement(line: u32) -> Self` - Error 319, severity 15, state 1 (`SELECT 1 AS x` then, on the next line, `WITH s AS
 - `fn nested_too_deeply(line: u32) -> Self` - Error 191, severity 15, state 1 (`SELECT ((…1016 parentheses…1…));`): the batch
 - `fn out_of_range_conversion(from: &str, to: &str) -> Self` - Error 242, severity 16, state 3
 - `fn overflow_for_data_type(ty: &str, value: i64) -> Self` - Error 220, severity 16, state 2 (`SELECT CAST(300 AS tinyint);`): an integral value
@@ -556,21 +553,25 @@ their tests.
 - `fn cannot_open_login_database(requested: &str, default_database: &str) -> Self` - Error 4063, severity 11, state 1: the login asked for a database it cannot open and
 - `fn derived_table_more_columns_than_column_list(alias: &str) -> Self` - Error 8158, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c, 2 AS d) AS t(x);`):
 - `fn derived_table_fewer_columns_than_column_list(alias: &str) -> Self` - Error 8159, severity 16, state 1 (`SELECT 1 FROM (SELECT 1 AS c) AS t(x, y);`):
+- `fn new<impl Into<String>>(number: u32, severity: u8, state: u8, message: impl Trait) -> Self` - Builds an error with `line` set to `0` and no `procedure`.
+- `fn with_line(self: Self, line: u32) -> Self` - Sets the 1-based line in the batch that raised the error.
+- `fn with_procedure<impl Into<String>>(self: Self, name: impl Trait) -> Self` - Sets the name of the stored procedure or trigger that raised the error.
+- `fn batch_scope(self: &Self) -> crate::BatchErrorScope` - What this error stops when it is raised during statement execution.
 
-**Traits:** Eq, Error
+**Traits:** Error, Eq
 
 **Trait Implementations:**
 
-- **From**
-  - `fn from(err: InternalError) -> Self`
-- **Display**
-  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> SqlError`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **From**
+  - `fn from(err: InternalError) -> Self`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SqlError) -> bool`
+- **Display**
+  - `fn fmt(self: &Self, f: & mut fmt::Formatter) -> fmt::Result`
 
 
 

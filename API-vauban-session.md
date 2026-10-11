@@ -328,12 +328,12 @@ Which of the two descriptions a [`ProcAction::Describe`] asks for.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DescribeKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DescribeKind`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -435,12 +435,12 @@ One column of a static procedure result set.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &StaticResultColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> StaticResultColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &StaticResultColumn) -> bool`
 
 
 
@@ -889,7 +889,7 @@ The value a parameter takes when the call does not supply it.
 - `Bit(bool)` - A `bit`.
 - `Text(&'s str)` - A character string.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 

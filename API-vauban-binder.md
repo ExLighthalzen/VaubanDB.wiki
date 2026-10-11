@@ -87,10 +87,10 @@ One aggregate computed by a [`LogicalPlan::Aggregate`]..
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> AggregateCall`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -234,10 +234,10 @@ for a column SQL Server leaves unnamed (`SELECT 1`).
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Clone**
   - `fn clone(self: &Self) -> BoundProjection`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -377,14 +377,14 @@ The AST keeps the form the user wrote, the bound plan keeps the meaning: `!<` be
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> CompareOp`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &CompareOp) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> CompareOp`
 
 
 
@@ -435,6 +435,10 @@ variables in scope, and reads the rest here.
 - `database: String` - Current database when the enclosing statement was bound.
 - `default_schema: String` - Default schema when the enclosing statement was bound.
 - `line: u32` - Line the first binding attempt reported, put on a later error whose own line is 0.
+
+**Methods:**
+
+- `fn bind(self: &Self, ctx: &BindContext) -> SqlResult<BoundStatement>` - Binds the statement against `ctx`, as [`bind`] does, with one difference: a
 
 **Trait Implementations:**
 
@@ -511,14 +515,14 @@ into another shape without the plan saying `Right`.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Clone**
   - `fn clone(self: &Self) -> JoinKind`
 - **PartialEq**
   - `fn eq(self: &Self, other: &JoinKind) -> bool`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -700,14 +704,14 @@ Which set operator a [`LogicalPlan::SetOp`] applies..
 
 **Trait Implementations:**
 
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SetOpKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SetOpKind`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -724,10 +728,10 @@ One key of a [`LogicalPlan::Sort`]..
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> SortKey`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> SortKey`
 
 
 
@@ -810,10 +814,10 @@ The name of a transaction is kept as written and unquoted; SQL Server takes it o
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> TxnStatement`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> TxnStatement`
 
 
 
@@ -1114,12 +1118,12 @@ The classification needed before interpreting arguments attached to a table name
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TableReferenceKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TableReferenceKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TableReferenceKind) -> bool`
 
 
 
@@ -1304,12 +1308,12 @@ and a computed column are values. The two are parsed in different positions of a
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &ExpressionKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ExpressionKind`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1367,12 +1371,12 @@ statement is being bound.
 
 - **VariableScope**
   - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
 - **Default**
   - `fn default() -> BatchVariables`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Clone**
-  - `fn clone(self: &Self) -> BatchVariables`
 
 
 ## Methods of `variables::BatchVariables`
