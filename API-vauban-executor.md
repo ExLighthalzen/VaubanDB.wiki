@@ -935,6 +935,8 @@ internal error 50000, are listed in `plan.rs`.
 ### Module: nl_join
 
 `NestedLoopJoin`: runs `INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS` and correlated seek.
+A semi-join and an anti-semi-join are handed to
+[`HashSemiJoin`](crate::ops::hash_join::HashSemiJoin), which reads their inner input once.
 
 For each row of the outer input, the inner input is **reopened** and walked
 (`CROSS`, `INNER`, `LEFT`), or the inner is **materialised** once at `open`
@@ -960,8 +962,7 @@ context.
 The row identifiers each side carries after its visible values go to the end of the
 joined row, the outer ones first, so that the `on` and the operators above read the
 visible values at the positions the plan gave them (`tests/row_id.rs`,
-`the_row_id_of_a_joined_table_crosses_the_joins_the_filter_and_the_sort`). A semi-join
-and an anti-semi-join hand over the outer row as it came, tail included.
+`the_row_id_of_a_joined_table_crosses_the_joins_the_filter_and_the_sort`).
 
 
 
@@ -1106,12 +1107,12 @@ One argument of an `EXECUTE`, evaluated and ready for the session.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EvaluatedExecArg`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EvaluatedExecArg) -> bool`
 
 
 
@@ -1215,6 +1216,12 @@ order of the calls is part of what a test reads on this sink
 
 **Trait Implementations:**
 
+- **Default**
+  - `fn default() -> CollectSink`
+- **Clone**
+  - `fn clone(self: &Self) -> CollectSink`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **StatementSink**
   - `fn columns(self: & mut Self, columns: &[ResultColumn]) -> SqlResult<()>`
   - `fn row(self: & mut Self, row: &[Value]) -> SqlResult<()>`
@@ -1222,12 +1229,6 @@ order of the calls is part of what a test reads on this sink
   - `fn info(self: & mut Self, message: &InfoMessage) -> SqlResult<()>`
   - `fn error(self: & mut Self, error: &SqlError) -> SqlResult<()>`
   - `fn env_change(self: & mut Self, change: &EnvironmentChange) -> SqlResult<()>`
-- **Default**
-  - `fn default() -> CollectSink`
-- **Clone**
-  - `fn clone(self: &Self) -> CollectSink`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 
@@ -1248,12 +1249,12 @@ A change of the session environment a statement caused.
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &EnvironmentChange) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> EnvironmentChange`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &EnvironmentChange) -> bool`
 
 
 
@@ -1278,12 +1279,12 @@ One column of a result set, as the receiver of the results sees it.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &ResultColumn) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> ResultColumn`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &ResultColumn) -> bool`
 
 
 
@@ -1303,12 +1304,12 @@ One call received by a [`CollectSink`], in the order it was made.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SinkEvent) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> SinkEvent`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SinkEvent) -> bool`
 
 
 

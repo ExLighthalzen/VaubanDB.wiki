@@ -1360,18 +1360,19 @@ statement is being bound.
 
 - `fn new() -> Self` - A scope with no variable.
 - `fn declare(self: & mut Self, name: &str, ty: TypeInfo) -> SqlResult<()>` - Enters `name` (`@` included) with its declared type.
+- `fn declare_held_by(self: & mut Self, stmt: &BoundStatement) -> SqlResult<()>` - Enters the declarations `stmt` carries: those of a [`BoundStatement::Declare`], and
 - `fn name_key(name: &str) -> Cow<str>` - The key a variable name is found under, so that two names the instance collation
 
 **Trait Implementations:**
 
-- **Clone**
-  - `fn clone(self: &Self) -> BatchVariables`
 - **VariableScope**
   - `fn type_of(self: &Self, name: &str) -> Option<TypeInfo>`
 - **Default**
   - `fn default() -> BatchVariables`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Clone**
+  - `fn clone(self: &Self) -> BatchVariables`
 
 
 ## Methods of `variables::BatchVariables`

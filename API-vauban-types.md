@@ -387,19 +387,20 @@ parsing is [`Collation::parse`] and comparison rules live in `compare`.
 - `fn compare(self: &Self, a: &str, b: &str) -> Ordering` - Orders two strings under this collation.
 - `fn compare_char(self: &Self, a: char, b: char) -> Ordering` - Compares two characters under the same rules as [`Collation::compare`], without
 - `fn find(self: &Self, haystack: &str, needle: &str, start: usize) -> Option<usize>` - Position of the first occurrence of `needle` in `haystack` under this collation,
+- `fn name(self: &Self) -> String` - The name of the collation, as the server spells it in a message.
 
 **Traits:** Eq, Copy
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Collation) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Collation`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 ## Methods of `collation::Collation`
@@ -987,14 +988,14 @@ characters can belong to two kinds (`15` is an `Integer`, `1.5` a `Decimal`, `$1
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &LiteralKind) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> LiteralKind`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1073,6 +1074,99 @@ fn parse_literal(kind: LiteralKind, text: &str) -> vauban_errors::SqlResult<(cra
 
 ## Module `precedence`
 
+### `precedence::CollationLabel`
+
+*Enum*
+
+Where the collation of a character expression comes from, which decides which side wins
+when an operator meets two of them.
+
+The three labels rank, strongest first:
+
+- [`CollationLabel::Explicit`]: the expression carries a `COLLATE` clause;
+- [`CollationLabel::Implicit`]: the expression reads a column, whose collation is the
+  one its declaration gave it;
+- [`CollationLabel::CoercibleDefault`]: a literal, a variable, a parameter or the
+  conversion of a value that is not a string, which takes the default collation and
+  gives way to anything stronger.
+
+The fourth label of the rules, the *no-collation* of two implicit collations that
+differ, is not a variant: [`collation_of_result`] answers it with error 457 as soon as
+it appears.
+
+**Variants:**
+- `Explicit(crate::collation::Collation)` - A `COLLATE` clause.
+- `Implicit(crate::collation::Collation)` - The collation of a column.
+- `CoercibleDefault(crate::collation::Collation)` - The default collation, which any other label overrides.
+
+**Methods:**
+
+- `fn collation(self: &Self) -> Collation` - The collation the label carries.
+- `fn strength(self: &Self) -> u8` - 2 for an explicit collation, 1 for an implicit one, 0 for the default: the stronger
+
+**Traits:** Eq, Copy
+
+**Trait Implementations:**
+
+- **PartialEq**
+  - `fn eq(self: &Self, other: &CollationLabel) -> bool`
+- **Clone**
+  - `fn clone(self: &Self) -> CollationLabel`
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
+
+
+
+### `precedence::collation_of_comparison`
+
+*Function*
+
+The collation two strings are compared under, by a comparison, `LIKE`, `IN` or a
+function that searches one string in another (`CHARINDEX`, `REPLACE`).
+
+The stronger label wins; two labels of the same strength must carry the same
+collation, except two defaults, where the left one is kept. `cs = 'A'` compares under
+the collation of the column `cs`, `cs = ci COLLATE Latin1_General_CI_AS` under the
+explicit one (`tests::an_explicit_collation_wins_over_a_column`).
+
+## Errors
+
+Error 468, naming `operation`, when the two labels are both explicit or both implicit
+and their collations differ: `SELECT 1 FROM dbo.t WHERE cs = ci;` over a
+`Latin1_General_CS_AS` column and a `Latin1_General_CI_AS` one.
+
+```rust
+fn collation_of_comparison(left: CollationLabel, right: CollationLabel, operation: &str) -> vauban_errors::SqlResult<CollationLabel>
+```
+
+
+
+### `precedence::collation_of_result`
+
+*Function*
+
+The collation of the result of an operator that returns one of its string operands: a
+concatenation, a `CASE`, `COALESCE`, `IIF`.
+
+The rule of [`collation_of_comparison`], except for two implicit collations that differ:
+the result has no collation at all, which SQL Server refuses at once, whatever then
+reads the value (`tests::two_columns_leave_a_concatenation_without_collation`).
+
+## Errors
+
+- error 468, naming `operator`, for two explicit collations that differ:
+  `SELECT 'a' COLLATE Latin1_General_CI_AS + 'b' COLLATE Latin1_General_CS_AS;`;
+- error 457, naming `operator` and the type `ty` of the result, for two implicit
+  collations that differ: `SELECT cs + ci FROM dbo.t;`.
+
+```rust
+fn collation_of_result(left: CollationLabel, right: CollationLabel, operator: &str, ty: &crate::sql_type::SqlType) -> vauban_errors::SqlResult<CollationLabel>
+```
+
+
+
 ### `precedence::implicit_result_type`
 
 *Function*
@@ -1143,14 +1237,14 @@ Declared length of a character or binary type.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &Len) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> Len`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1235,18 +1329,18 @@ single `DateTime` family (they convert to one another under the same rules).
 - `DateTime` - `date`, `time`, `datetime`, `smalldatetime`, `datetime2`, `datetimeoffset`.
 - `Guid` - `uniqueidentifier`.
 
-**Traits:** Copy, Eq
+**Traits:** Eq, Copy
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &TypeFamily) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> TypeFamily`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1270,14 +1364,14 @@ types, its collation.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &TypeInfo) -> bool`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Clone**
   - `fn clone(self: &Self) -> TypeInfo`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &TypeInfo) -> bool`
 
 
 ## Methods of `sql_type::SqlType`
@@ -1388,14 +1482,14 @@ SQL Server `datetime` (and `smalldatetime`, with whole minutes): days since
 
 **Trait Implementations:**
 
+- **PartialEq**
+  - `fn eq(self: &Self, other: &DateTime) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateTime`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
-- **PartialEq**
-  - `fn eq(self: &Self, other: &DateTime) -> bool`
 
 
 
@@ -1413,14 +1507,14 @@ SQL Server `datetime2(s)`: a [`Date`] and a [`Time`].
 
 **Trait Implementations:**
 
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DateTime2) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateTime2`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1439,14 +1533,14 @@ time zone.
 
 **Trait Implementations:**
 
-- **Hash**
-  - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **PartialEq**
   - `fn eq(self: &Self, other: &DateTimeOffset) -> bool`
 - **Clone**
   - `fn clone(self: &Self) -> DateTimeOffset`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **Hash**
+  - `fn hash<__H>(self: &Self, state: & mut __H)`
 
 
 
@@ -1463,7 +1557,7 @@ No range validation happens here (`precision` up to 38 digits fits in an `i128`)
 - `precision: u8` - Total number of digits, `1..=38`.
 - `scale: u8` - Number of digits to the right of the decimal point.
 
-**Traits:** Eq, Copy
+**Traits:** Copy, Eq
 
 **Trait Implementations:**
 
@@ -1494,14 +1588,14 @@ according to the type of the column.
 
 **Trait Implementations:**
 
+- **Debug**
+  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 - **PartialEq**
   - `fn eq(self: &Self, other: &SqlString) -> bool`
 - **Hash**
   - `fn hash<__H>(self: &Self, state: & mut __H)`
 - **Clone**
   - `fn clone(self: &Self) -> SqlString`
-- **Debug**
-  - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
 
 
 

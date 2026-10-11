@@ -383,6 +383,8 @@ their tests.
 - `fn overflow_for_data_type(ty: &str, value: i64) -> Self` - Error 220, severity 16, state 2 (`SELECT CAST(300 AS tinyint);`): an integral value
 - `fn overflow_for_type(ty: &str, value: f64) -> Self` - Error 232, severity 16, state 2 (`SELECT CAST(1e40 AS real);`): a floating-point
 - `fn invalid_collation(name: &str) -> Self` - Error 448, severity 16, state 1 (`SELECT 'a' COLLATE Klingon_CI_AS;`): the collation
+- `fn unresolved_collation(ty: &str, first: &str, second: &str, operator: &str) -> Self` - Error 457, severity 16, state 1 (`SELECT cs + ci FROM dbo.t;` over two columns of
+- `fn collation_conflict(first: &str, second: &str, operation: &str) -> Self` - Error 468, severity 16, state 9 (`SELECT 1 FROM dbo.t WHERE cs = ci;` over two columns
 - `fn conversion_failed_guid() -> Self` - Error 8169, severity 16, state 2 (`SELECT CAST('a' AS uniqueidentifier);`): a
 - `fn unsupported_convert_style(style: i32, from: &str, to: &str) -> Self` - Error 9809, severity 16, state 1
 - `fn string_or_binary_truncated() -> Self` - Error 8152, severity 16, state 17: a temporal value cannot fit the binary
@@ -559,8 +561,6 @@ their tests.
 
 **Trait Implementations:**
 
-- **PartialEq**
-  - `fn eq(self: &Self, other: &SqlError) -> bool`
 - **From**
   - `fn from(err: InternalError) -> Self`
 - **Display**
@@ -569,6 +569,8 @@ their tests.
   - `fn clone(self: &Self) -> SqlError`
 - **Debug**
   - `fn fmt(self: &Self, f: & mut $crate::fmt::Formatter) -> $crate::fmt::Result`
+- **PartialEq**
+  - `fn eq(self: &Self, other: &SqlError) -> bool`
 
 
 
